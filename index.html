@@ -1792,27 +1792,57 @@
 
     
 
-    <h1>🥏 Live-poängräknare</h1>
-    <p>Välj bana och layout för rundan.</p>
+    
+<h1>🥏 Live-poängräknare</h1>
+<p>Välj bana och layout för rundan.</p>
 
-    <label for="liveCourseSelect"><strong>Bana</strong></label>
-    <select id="liveCourseSelect"
-            style="display:block; width:100%; padding:14px; margin:8px 0 18px;">
-        <option value="">Laddar banor...</option>
-    </select>
+<label for="liveCourseSearch"><strong>Bana</strong></label>
 
-    <label for="liveLayoutSelect"><strong>Layout</strong></label>
-    <select id="liveLayoutSelect"
-            disabled
-            style="display:block; width:100%; padding:14px; margin:8px 0 18px;">
-        <option value="">Välj först en bana</option>
-    </select>
+<div id="liveCourseSearchWrapper"
+     style="position:relative; margin:8px 0 18px;">
 
-    <div id="liveLayoutInfo"
-         style="padding:12px; margin:12px 0; background:#f2f5f3; border-radius:8px;">
-        Välj en bana och layout.
+    <input id="liveCourseSearch"
+           type="text"
+           autocomplete="off"
+           placeholder="Sök bana..."
+           style="display:block; width:100%; box-sizing:border-box;
+                  padding:14px; border:1px solid #cbd5e1;
+                  border-radius:6px;">
+
+    <div id="liveCourseSuggestions"
+         style="display:none; position:absolute; top:100%;
+                left:0; right:0; z-index:1000;
+                max-height:220px; overflow-y:auto;
+                background:white; border:1px solid #cbd5e1;
+                border-radius:6px; box-shadow:0 4px 8px #0002;">
     </div>
+</div>
+
+<label for="liveLayoutSelect"><strong>Layout</strong></label>
+<select id="liveLayoutSelect"
+        disabled
+        style="display:block; width:100%; padding:14px; margin:8px 0 18px;">
+    <option value="">Välj först en bana</option>
+</select>
+
+<div id="liveLayoutInfo"
+     style="padding:12px; margin:12px 0; background:#f2f5f3; border-radius:8px;">
+    Välj en bana och layout.
+</div>
+
 <div id="livePlayersSection" style="margin-top:20px;">
+<div style="margin-bottom:18px;">
+    <label for="liveRoundMode">
+        <strong>Spelform</strong>
+    </label>
+
+    <select id="liveRoundMode"
+            style="display:block; width:100%; padding:14px; margin-top:8px;
+                   border:1px solid #cbd5e1; border-radius:8px;">
+        <option value="singel">Singelspel</option>
+        <option value="parspel">Parspel</option>
+    </select>
+</div>
     <h2>👥 Spelare</h2>
     <p>Välj vilka som ska spela rundan.</p>
 
@@ -1821,6 +1851,24 @@
     </div>
 
     <p id="livePlayersInfo">Inga spelare valda.</p>
+	<div id="livePairOptions" style="display:none; margin-top:18px;">
+
+    <label for="livePairMethod">
+        <strong>Hur ska lagen skapas?</strong>
+    </label>
+
+    <select id="livePairMethod"
+            style="display:block; width:100%; padding:14px; margin-top:8px;
+                   border:1px solid #cbd5e1; border-radius:8px;">
+
+        <option value="random">Slumpa lagen</option>
+        <option value="manual">Välj lag själv</option>
+
+    </select>
+
+    <div id="livePairSetup" style="margin-top:15px;"></div>
+
+</div>
 
     <button
         type="button"
@@ -2357,6 +2405,8 @@ let currentCsvData = null;
 let pendingCsvData = [];
 let sortDirection = {};
 let holeStats = {};
+// Cache för färdigbyggda rundor från SQLite
+let savedResultsCache = null;
         
         // NYTT: Global variabel för Chart.js instans
         let myChartInstance = null;
@@ -2543,7 +2593,7 @@ function displayStoredSummaries(filterCourse = null) {
     // HÄMTA RESULTAT FRÅN SQLITE
     // =====================================================
 
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     // =====================================================
     // HITTA ALLA BANOR
@@ -3017,14 +3067,20 @@ function displayStoredSummaries(filterCourse = null) {
     if (select1) {
         const option1 = document.createElement('option');
         option1.value = roundId;
-        option1.textContent = result.name;
+        option1.textContent =
+    result.data.roundType === "parspel"
+        ? `${result.name} (Parspel)`
+        : result.name;
         select1.appendChild(option1);
     }
 
     if (select2) {
         const option2 = document.createElement('option');
         option2.value = roundId;
-        option2.textContent = result.name;
+        option2.textContent =
+    result.data.roundType === "parspel"
+        ? `${result.name} (Parspel)`
+        : result.name;
         select2.appendChild(option2);
     }
 });
@@ -3072,7 +3128,7 @@ function recalculateSummaryForCourse(courseName) {
     // =====================================================
     // HÄMTA RESULTAT FRÅN SQLITE
     // =====================================================
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     const resultsForCourse = allResults.filter(result => {
         if (
@@ -3388,7 +3444,7 @@ function updateSummaryRow(playerNameFilter, newRoundAceCount, newRoundEagleCount
     // =====================================================
     // HÄMTA RESULTAT FRÅN SQLITE
     // =====================================================
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     let totalSum = 0, plusMinusSum = 0, roundRatingSum = 0, pdgaSum = 0, count = 0;
     let courseName = '';
@@ -3949,8 +4005,8 @@ function finishCSVImport(successfulFiles, skippedFiles, errors) {
 // =====================================================
 
 const allResults =
-    typeof getSavedResultsFromSQLite === 'function'
-        ? getSavedResultsFromSQLite()
+    typeof getIndividualStatResultsFromSQLite === 'function'
+        ? getIndividualStatResultsFromSQLite()
         : [];
 
 let oldPBTotal = Infinity;
@@ -4042,11 +4098,14 @@ while (existingResults.some(r => r.name === resultName)) {
     resultName = `${defaultName} (${count})`;
 }
 
-         // =====================================================
+        // =====================================================
 // SPARA NY RUNDA I SQLITE
 // =====================================================
 
 saveRoundToSQLite(csvData);
+
+// Töm cache eftersom databasen har ändrats
+savedResultsCache = null;
 
 
             // Uppdatera sammanfattningen för DENNA runda
@@ -4064,8 +4123,8 @@ saveRoundToSQLite(csvData);
 // =====================================================
 
 const updatedResults =
-    typeof getSavedResultsFromSQLite === 'function'
-        ? getSavedResultsFromSQLite()
+    typeof getIndividualStatResultsFromSQLite === 'function'
+        ? getIndividualStatResultsFromSQLite()
         : [];
 
 let newPBTotal = Infinity;
@@ -4268,7 +4327,7 @@ function calculateAllRoundsAvg(courseName, header) {
     // =====================================================
     // HÄMTA RESULTAT FRÅN SQLITE
     // =====================================================
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     // --- 1. GLOBAL BERÄKNING AV TOTALT, +/-, RATING ---
     allResults.forEach(result => {
@@ -4374,12 +4433,268 @@ function calculateAllRoundsAvg(courseName, header) {
 
 
 
+
+function showRoundLandingTooltip(e, landings, cells, data) {
+    const tooltip = document.getElementById("holeTooltip");
+
+    const stats = {
+        "Birdies": { count: 0, total: 0 },
+        "Parkerad": { count: 0, total: 0 },
+        "Driver": { count: 0, total: 0 },
+        "Cirkel 1": { count: 0, total: 0 },
+        "Cirkel 2": { count: 0, total: 0 },
+        "OB/Mando": { count: 0, total: 0 },
+        "Utanför Fairway": { count: 0, total: 0 }
+    };
+
+    let totalThrows = 0;
+    let driveFairwayThrows = 0;
+
+    // =====================================
+    // BIRDIES
+    // =====================================
+
+    data.header.forEach((header, index) => {
+        if (!header.startsWith("Hole")) return;
+
+        const score = Number(cells[index]);
+        const par = Number(data.par[index]);
+
+        if (!Number.isFinite(score) || !Number.isFinite(par)) return;
+
+        stats["Birdies"].total++;
+
+        if (score === par - 1) {
+            stats["Birdies"].count++;
+        }
+    });
+
+    // =====================================
+    // ANALYSERA KASTSEKVENSEN
+    // =====================================
+
+    Object.values(landings || {}).forEach(hole => {
+        const throws = Object.entries(hole || {})
+            .sort((a, b) => Number(a[0]) - Number(b[0]));
+
+        let startPosition = "drive";
+
+        throws.forEach(([throwNumber, landingType]) => {
+            totalThrows++;
+
+            // DRIVER: endast första kastet på hålet
+            if (Number(throwNumber) === 1) {
+                stats["Driver"].total++;
+
+                if ([
+                    "fairway",
+                    "c2",
+                    "c1",
+                    "parked",
+                    "basket"
+                ].includes(landingType)) {
+                    stats["Driver"].count++;
+                }
+            }
+
+            // PARKERAD: endast från Drive eller Fairway
+            if (
+                startPosition === "drive" ||
+                startPosition === "fairway"
+            ) {
+                driveFairwayThrows++;
+
+                if (landingType === "parked") {
+                    stats["Parkerad"].count++;
+                }
+            }
+
+            // C1: varje kast som börjar från C1
+            if (
+    startPosition === "c1" ||
+    startPosition === "parked"
+) {
+                stats["Cirkel 1"].total++;
+
+                if (landingType === "basket") {
+                    stats["Cirkel 1"].count++;
+                }
+            }
+
+            // C2: varje kast som börjar från C2
+            if (startPosition === "c2") {
+                stats["Cirkel 2"].total++;
+
+                if (landingType === "basket") {
+                    stats["Cirkel 2"].count++;
+                }
+            }
+
+            // OB och utanför fairway
+            if (landingType === "ob") {
+                stats["OB/Mando"].count++;
+            }
+
+            if (landingType === "outside_fairway") {
+                stats["Utanför Fairway"].count++;
+            }
+
+            // Nästa kasts startposition
+            startPosition = landingType;
+        });
+    });
+
+    // Parkerad räknas av kast från Drive/Fairway
+    stats["Parkerad"].total = driveFairwayThrows;
+
+  // Totalt antal slag inklusive pliktkast
+let totalRoundScore = 0;
+
+data.header.forEach((header, index) => {
+    if (!header.startsWith("Hole")) return;
+
+    const score = Number(cells[index]);
+
+    if (Number.isFinite(score) && score > 0) {
+        totalRoundScore += score;
+    }
+});
+
+stats["OB/Mando"].total = totalRoundScore;
+stats["Utanför Fairway"].total = totalRoundScore;
+
+// DEBUG
+console.log("KASTSTATISTIK DEBUG:", {
+    totalThrows,
+    totalRoundScore,
+    obCount: stats["OB/Mando"].count,
+    outsideCount: stats["Utanför Fairway"].count
+});
+
+    // =====================================
+    // BYGG RADER
+    // =====================================
+
+    const rows = Object.entries(stats).map(([name, value]) => {
+        const percent = value.total > 0
+            ? Math.round(value.count / value.total * 100)
+            : 0;
+
+        return `
+            <div style="margin-bottom:10px;">
+                <div style="
+                    display:grid;
+                    grid-template-columns:145px 55px 55px;
+                    align-items:center;
+                    gap:8px;
+                    font-size:13px;
+                ">
+                    <span>${name}</span>
+                    <span style="text-align:right;">${value.count}</span>
+                    <span style="text-align:right;">${percent}%</span>
+                </div>
+
+                <div style="
+                    height:5px;
+                    background:#374151;
+                    border-radius:4px;
+                    margin-top:5px;
+                    overflow:hidden;
+                ">
+                    <div style="
+                        width:${percent}%;
+                        height:100%;
+                        background:#38A169;
+                        border-radius:4px;
+                    "></div>
+                </div>
+            </div>
+        `;
+    }).join("");
+
+    // =====================================
+    // VISA TOOLTIP
+    // =====================================
+
+    tooltip.innerHTML = `
+        <div style="
+            font-weight:bold;
+            font-size:15px;
+            margin-bottom:12px;
+        ">
+            Landningsstatistik – ${cells[0]}
+        </div>
+
+        <div style="
+            display:grid;
+            grid-template-columns:145px 55px 55px;
+            gap:8px;
+            font-weight:bold;
+            font-size:12px;
+            color:#9CA3AF;
+            margin-bottom:10px;
+        ">
+            <span>Kast</span>
+            <span style="text-align:right;">Antal</span>
+            <span style="text-align:right;">Procent</span>
+        </div>
+
+        ${rows}
+    `;
+
+    tooltip.style.cssText += `
+        display:block;
+        position:fixed;
+        background:#111827;
+        color:#fff;
+        padding:14px 16px;
+        border:1px solid #475569;
+        border-radius:8px;
+        z-index:99999;
+        pointer-events:none;
+        font-size:13px;
+        box-shadow:0 4px 14px rgba(0,0,0,.4);
+        left:${e.clientX + 12}px;
+        top:${e.clientY + 12}px;
+        min-width:290px;
+    `;
+}
+
+
+
+function calculateLandingStats(landings) {
+    const stats = {};
+
+    Object.values(landings || {}).forEach(hole => {
+        Object.values(hole || {}).forEach(type => {
+            stats[type] = (stats[type] || 0) + 1;
+        });
+    });
+
+    return stats;
+}
         function displayCSV(data) {
             const table = document.getElementById('csvTable');
             table.innerHTML = '';
             
             const courseName = data.players[0][1]; 
             const holeStartIndex = data.header.findIndex(h => h === "Hole1");
+			console.log(
+    "LANDNINGAR I DETALJ:",
+    JSON.stringify(
+        data.players.map(p => ({
+            spelare: p[0],
+            landningar: p.landings
+        })),
+        null,
+        2
+    )
+);
+			// Parspel visas med en rad per lag.
+if (data.roundType === "parspel") {
+    displayPairsCSV(data);
+    return;
+}
 
             // Header
             const headerRowElement = document.createElement('thead');
@@ -4443,7 +4758,37 @@ function calculateAllRoundsAvg(courseName, header) {
 
                 cells.forEach((cell, cellIndex) => {
                     const cellElement = document.createElement('td');
+					
                     cellElement.textContent = cell;
+					// Tooltip med landningsstatistik vid hover över Totalt
+if (cellIndex === 5 && cells.landings) {
+    cellElement.style.cursor = "help";
+
+    cellElement.addEventListener("mouseover", e => {
+        showRoundLandingTooltip(e, cells.landings, cells, data);
+    });
+
+    cellElement.addEventListener("mouseout", hideTooltip);
+}
+					// Anpassad tooltip för spelarens kastlandningar
+if (
+    cellIndex >= holeStartIndex &&
+    cellIndex < data.par.length
+) {
+    const holeNumber = cellIndex - holeStartIndex + 1;
+
+    if (cells.landings?.[holeNumber]) {
+        cellElement.addEventListener('mouseover', e => {
+            showLandingTooltip(
+                e,
+                holeNumber,
+                cells.landings[holeNumber]
+            );
+        });
+
+        cellElement.addEventListener('mouseout', hideTooltip);
+    }
+}
 
                     // Samla för medel för denna runda
                     const val = parseFloat(cell);
@@ -4570,6 +4915,189 @@ if (match) {
 
             table.appendChild(tbody);
         }
+		function displayPairsCSV(data) {
+
+    const table = document.getElementById('csvTable');
+    table.innerHTML = '';
+
+    const courseName = data.players[0][1];
+    const holeStartIndex =
+        data.header.findIndex(h => h === "Hole1");
+
+    const teamAssignments =
+        data.teamAssignments || {};
+
+    // =========================================
+    // 1. GRUPPERA SPELARE PER LAG
+    // =========================================
+
+    const teams = new Map();
+
+    data.players.forEach((player, index) => {
+
+        const playerName = player[0];
+
+        const teamId =
+            teamAssignments[playerName] ?? `legacy-${index}`;
+
+        if (!teams.has(teamId)) {
+            teams.set(teamId, []);
+        }
+
+        teams.get(teamId).push(player);
+    });
+
+    // =========================================
+    // 2. TABELLHUVUD
+    // =========================================
+
+    const thead = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+
+    data.header.forEach((headerCell, index) => {
+
+        const th = document.createElement('th');
+
+        const translatedHeader =
+            translationMap[headerCell] || headerCell;
+
+        th.textContent = translatedHeader;
+        th.onclick = () => sortTable(index);
+
+        if (translatedHeader.startsWith("Hål ")) {
+            th.addEventListener('mouseover', e =>
+                showTooltip(e, headerCell, courseName)
+            );
+
+            th.addEventListener('mouseout', hideTooltip);
+        }
+
+        headerRow.appendChild(th);
+    });
+
+    const pdgaHeader = document.createElement('th');
+    pdgaHeader.textContent = 'PDGA';
+
+    headerRow.appendChild(pdgaHeader);
+
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+
+    // =========================================
+    // 3. PARRAD
+    // =========================================
+
+    const parRow = document.createElement('tr');
+    parRow.className = 'par-row';
+
+    data.par.forEach(cell => {
+
+        const td = document.createElement('td');
+        td.textContent = cell;
+
+        parRow.appendChild(td);
+    });
+
+    const emptyPdga = document.createElement('td');
+    parRow.appendChild(emptyPdga);
+
+    tbody.appendChild(parRow);
+
+    // =========================================
+    // 4. BYGG LAGRADER
+    // =========================================
+
+    const sortedTeams = Array.from(teams.entries())
+        .map(([teamId, members]) => {
+
+            const representative = members[0];
+
+            return {
+                teamId,
+                members,
+                cells: [
+                    representative[0],
+                    ...representative.slice(1)
+                ],
+                score: Number(representative[5])
+            };
+        })
+        .sort((a, b) => a.score - b.score);
+
+    // =========================================
+    // 5. VISA ETT LAG PER RAD
+    // =========================================
+
+    sortedTeams.forEach((team, index) => {
+
+        const row = document.createElement('tr');
+
+        const memberNames =
+            team.members.map(member => member[0]);
+
+        const isCurrentPlayer =
+            memberNames.includes(playerName);
+
+        if (isCurrentPlayer) {
+            row.style.fontWeight = 'bold';
+        }
+
+        team.cells.forEach((cell, cellIndex) => {
+
+            const td = document.createElement('td');
+
+            if (cellIndex === 0) {
+
+                td.textContent =
+                    `Lag ${index + 1}: ${memberNames.join(' + ')}`;
+
+            } else {
+
+                td.textContent = cell;
+            }
+
+            // Färglägg hålresultat
+            if (
+                cellIndex >= holeStartIndex &&
+                cellIndex < data.par.length
+            ) {
+
+                const value = parseFloat(cell);
+                const par = parseFloat(data.par[cellIndex]);
+
+                if (!isNaN(value) && !isNaN(par)) {
+                    td.className =
+                        getCellColorClass(value, par);
+                }
+            }
+
+            // Markera aktiv spelare
+            if (
+                isCurrentPlayer &&
+                cellIndex < holeStartIndex
+            ) {
+                td.classList.add('player-highlight-cell');
+            }
+
+            row.appendChild(td);
+        });
+
+        // Ingen individuell PDGA-rating för lagresultat
+        const pdgaCell = document.createElement('td');
+
+        row.appendChild(pdgaCell);
+
+        if (isCurrentPlayer) {
+            pdgaCell.classList.add('player-highlight-cell');
+        }
+
+        tbody.appendChild(row);
+    });
+
+    table.appendChild(tbody);
+}
 		
         
         function sortTable(columnIndex) {
@@ -4795,7 +5323,7 @@ function calculateOverallPDGA() {
     // =====================================================
     const rounds = [];
 
-const allResults = getSavedResultsFromSQLite();
+const allResults = getIndividualStatResultsFromSQLite();
 
 allResults.forEach(result => {
 
@@ -5228,7 +5756,7 @@ if (!Number.isFinite(holes) || holes < 1) {
             const playerStats = {};
 const userPlayerName = playerName;
 
-const allResults = getSavedResultsFromSQLite();
+const allResults = getIndividualStatResultsFromSQLite();
 
 allResults.forEach(result => {
                 const playersData = result.data.players;
@@ -5429,8 +5957,25 @@ function clearRoundDisplay() {
     }
 
     updateDynamicCourseStats(courseName);
+
+// Visa rankningsdiagram endast för singelspel
+const chartContainer =
+    document.getElementById('holeProgressionChartContainer');
+
+if (result.data.roundType === "parspel") {
+
+    if (myChartInstance) {
+        myChartInstance.destroy();
+        myChartInstance = null;
+    }
+
+    chartContainer.style.display = 'none';
+
+} else {
     displayHoleProgressionChart(result.data);
-    displayStoredSummaries(courseName);
+}
+
+displayStoredSummaries(courseName);
 
     const scrollingTextElement =
         document.getElementById('scrollingText');
@@ -5687,13 +6232,16 @@ function deleteSelectedResult() {
         // TA BORT SJÄLVA RUNDAN
         // =====================================================
 
-        sqliteDb.exec({
+                sqliteDb.exec({
             sql: `
                 DELETE FROM rounds
                 WHERE id = ?;
             `,
             bind: [roundId]
         });
+
+        // Töm cache efter radering
+        savedResultsCache = null;
 
         console.log(
             "✅ SQLite-runda borttagen:",
@@ -5733,7 +6281,7 @@ function deleteSelectedResult() {
 function precalculateHoleStats() {
     const newHoleStats = {};
 
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     allResults.forEach(result => {
         const courseName = result.data.players[0][1];
@@ -5792,7 +6340,7 @@ function precalculateHoleStats() {
 
     const holeRegex = /^(Hole|Hål)\d+$/;
 
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     allResults.forEach(result => {
                 const header = result.data.header;
@@ -5850,7 +6398,7 @@ function calculateCourseHoleAnalysis(courseName) {
     // ---------------------------------------------------------
     // HÄMTA ALLA RUNDOR FÖR DEN VALDA BANAN DÄR JAG SPELAT
     // ---------------------------------------------------------
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
 const courseResults = allResults.filter(result => {
         if (
@@ -6476,7 +7024,7 @@ courseResults.forEach(result => {
             const playerStats = {};
 const userPlayerName = playerName;
 
-const allResults = getSavedResultsFromSQLite();
+const allResults = getIndividualStatResultsFromSQLite();
 
 const courseResults = allResults.filter(
     r => r.data.players.length > 0 &&
@@ -6783,6 +7331,113 @@ function updateDynamicCourseStats(courseName) {
             myChartInstance = new Chart(ctx, config);
         }
         
+function showLandingTooltip(e, holeNumber, landings) {
+    const tooltip = document.getElementById("holeTooltip");
+
+    const labels = {
+        drive: "Drive",
+        basket: "Korg",
+        parked: "Parkerad",
+        c1: "Cirkel 1",
+        c2: "Cirkel 2",
+        fairway: "Fairway",
+        outside_fairway: "Utanför fairway",
+        ob: "OB/Mando"
+    };
+
+    function getIcon(type) {
+    const colors = {
+        basket: "#D5A52C",
+        fairway: "#269B58",
+        outside_fairway: "#269B58",
+        c1: "#269B58",
+        c2: "#D94141",
+        parked: "#D94141",
+        ob: "#D94141"
+    };
+
+    const symbols = {
+        basket: "⛓",
+        parked: "◎",
+        c1: "●",
+        c2: "●",
+        fairway: "↟",
+        outside_fairway: "↟̶",
+        ob: "⊘"
+    };
+
+    if (type === "fairway" || type === "outside_fairway") {
+        return `
+            <svg viewBox="0 0 40 40" width="25" height="25">
+                <path d="M11 35 L17 5 M29 35 L23 5"
+                    fill="none" stroke="#269B58"
+                    stroke-width="4" stroke-linecap="round"/>
+                ${type === "outside_fairway" ? `
+                    <path d="M6 20 L34 20"
+                        fill="none" stroke="#D94141"
+                        stroke-width="4" stroke-linecap="round"/>
+                ` : ""}
+            </svg>`;
+    }
+
+    return `
+        <span style="
+            color:${colors[type] || "#fff"};
+            font-size:23px;
+            font-weight:bold;
+            width:28px;
+            text-align:center;
+        ">${symbols[type] || "?"}</span>`;
+}
+
+    const throws = Object.entries(landings || {})
+        .sort((a, b) => Number(a[0]) - Number(b[0]));
+
+    let rows = "";
+    let startPosition = "Drive";
+
+    throws.forEach(([throwNumber, landingType]) => {
+        rows += `
+            <div style="
+                display:flex;
+                align-items:center;
+                gap:12px;
+                min-height:30px;
+                white-space:nowrap;
+            ">
+                <span style="min-width:115px;">
+                    ${startPosition}
+                </span>
+                ${getIcon(landingType)}
+            </div>`;
+
+        startPosition = labels[landingType] || landingType;
+    });
+
+    tooltip.innerHTML = `
+        <div style="font-weight:bold;margin-bottom:8px;">
+            Hål ${holeNumber}
+        </div>
+        ${rows}
+    `;
+
+    tooltip.style.cssText += `
+        display:block;
+        position:fixed;
+        background:#111827;
+        color:#fff;
+        padding:12px 15px;
+        border:1px solid #475569;
+        border-radius:8px;
+        z-index:99999;
+        pointer-events:none;
+        font-size:13px;
+        box-shadow:0 4px 14px rgba(0,0,0,.4);
+        left:${e.clientX + 12}px;
+        top:${e.clientY + 12}px;
+    `;
+}
+
         // ------------------------------ NYA TOOLTIP-FUNKTIONER ------------------------------
         
         
@@ -9112,7 +9767,7 @@ function saveActivePlayerToSQLite(name) {
             // Gruppera efter bana och hitta personbästa
             const courseStats = {};
 
-const allResults = getSavedResultsFromSQLite();
+const allResults = getIndividualStatResultsFromSQLite();
 
 allResults.forEach(result => {
                 const playersData = result.data.players;
@@ -10355,7 +11010,7 @@ async function restoreBackup(event) {
     }
 }
 function recalculateAllSummaries() {
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     if (!Array.isArray(allResults) || !allResults.length) {
         return;
@@ -10612,7 +11267,7 @@ function updateRatingChart() {
     if (!canvas) {
         return;
     }
-	const allResults = getSavedResultsFromSQLite();
+	const allResults = getIndividualStatResultsFromSQLite();
 
     // =====================================================
     // 🧹 TA BORT GAMMAL MOTSTÅNDARSTATISTIK
@@ -13932,7 +14587,7 @@ function updateAiCaddyAnalysis() {
 
     // Hämta rundor och behåll endast rundor för rätt bana,
     // spelare och layout när layout-ID finns på rundan.
-    const allResults = getSavedResultsFromSQLite();
+    const allResults = getIndividualStatResultsFromSQLite();
 
     const validRounds = allResults.filter(r => {
         const itemString = JSON.stringify(r).toLowerCase();
@@ -14223,18 +14878,26 @@ function openMainCourseLayoutImport(courseName) {
             </p>
 
             <label for="caddyImportCourseName"
-                   style="display:block;margin:12px 0 5px;font-weight:600;">Bana</label>
-            <input id="caddyImportCourseName"
-                   list="caddyImportCourseSuggestions"
-                   value="${escapeHtml(initialCourseName)}"
-                   style="width:100%;box-sizing:border-box;padding:9px;
-                          border:1px solid #cbd5e1;border-radius:6px;">
+       style="display:block;margin:12px 0 5px;font-weight:600;">
+    Bana
+</label>
 
-            <datalist id="caddyImportCourseSuggestions">
-                ${courses.map(course =>
-                    `<option value="${escapeHtml(course.name)}"></option>`
-                ).join("")}
-            </datalist>
+<div id="caddyCourseSearchWrapper" style="position:relative;">
+    <input id="caddyImportCourseName"
+           type="text"
+           autocomplete="off"
+           placeholder="Sök bana..."
+           value="${escapeHtml(initialCourseName)}"
+           style="width:100%;box-sizing:border-box;padding:9px;
+                  border:1px solid #cbd5e1;border-radius:6px;">
+
+    <div id="caddyCourseSuggestions"
+         style="display:none;position:absolute;top:100%;left:0;right:0;
+                z-index:1000;max-height:220px;overflow-y:auto;
+                background:white;border:1px solid #cbd5e1;
+                border-radius:6px;box-shadow:0 4px 8px #0002;">
+    </div>
+</div>
 
             <label for="caddyImportExistingLayout"
                    style="display:block;margin:12px 0 5px;font-weight:600;">
@@ -14301,6 +14964,69 @@ function openMainCourseLayoutImport(courseName) {
     const courseInput = document.getElementById("caddyImportCourseName");
     const layoutSelect = document.getElementById("caddyImportExistingLayout");
     const layoutNameInput = document.getElementById("caddyImportLayoutName");
+	const suggestionsBox = document.getElementById("caddyCourseSuggestions");
+
+function showCourseSuggestions() {
+    const query = normalizeName(courseInput.value);
+    suggestionsBox.innerHTML = "";
+
+    const matches = courses.filter(course =>
+        normalizeName(course.name).includes(query)
+    );
+
+    if (matches.length === 0) {
+        suggestionsBox.style.display = "none";
+        return;
+    }
+
+    for (const course of matches) {
+        const item = document.createElement("div");
+        item.textContent = course.name;
+
+        item.style.cssText =
+            "padding:10px;cursor:pointer;border-bottom:1px solid #eee;";
+
+        item.addEventListener("mouseenter", () => {
+            item.style.background = "#eff6ff";
+        });
+
+        item.addEventListener("mouseleave", () => {
+            item.style.background = "white";
+        });
+
+        item.addEventListener("mousedown", event => {
+            event.preventDefault();
+
+            courseInput.value = course.name;
+            suggestionsBox.style.display = "none";
+
+            refreshLayouts();
+        });
+
+        suggestionsBox.appendChild(item);
+    }
+
+    suggestionsBox.style.display = "block";
+}
+
+courseInput.addEventListener("input", () => {
+    showCourseSuggestions();
+    refreshLayouts();
+});
+
+courseInput.addEventListener("focus", showCourseSuggestions);
+
+courseInput.addEventListener("blur", () => {
+    setTimeout(() => {
+        suggestionsBox.style.display = "none";
+    }, 150);
+});
+
+courseInput.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+        suggestionsBox.style.display = "none";
+    }
+});
     const jsonTextarea = document.getElementById("courseJsonInput");
     const managementActions = document.getElementById("layoutManagementActions");
     const statusText = document.getElementById("layoutStatusText");
@@ -14627,7 +15353,7 @@ deleteButton.addEventListener("click", () => {
 
 
 
-    courseInput.addEventListener("input", refreshLayouts);
+    
     courseInput.addEventListener("change", refreshLayouts);
     layoutSelect.addEventListener("change", loadLayoutHolesIntoJson);
 
@@ -15149,6 +15875,10 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
 // =====================================================
 
 	function getSavedResultsFromSQLite() {
+	    // Använd redan inlästa rundor om cache finns
+    if (savedResultsCache !== null) {
+        return savedResultsCache;
+    }
 
     if (!sqliteDb) {
         console.error("❌ SQLite-databasen är inte initierad.");
@@ -15170,6 +15900,7 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
                 r.source,
                 r.file_name,
                 r.file_hash,
+				r.round_type,
 
                 c.name AS course_name,
                 l.name AS layout_name,
@@ -15205,8 +15936,9 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
                 rp.round_id,
                 p.name AS player_name,
                 rp.score,
-                rp.plus_minus,
-                rp.round_rating
+				rp.plus_minus,
+				rp.round_rating,
+				rp.team_id
 
             FROM round_players rp
 
@@ -15254,6 +15986,45 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
         rowMode: "object",
         resultRows: holeRows
     });
+// =====================================================
+// 3B. HÄMTA ALLA KASTLANDNINGAR
+// =====================================================
+
+console.count("BYGGER RUNDOR FRÅN SQLITE");
+console.trace("VEM ANROPAR BYGGER RUNDOR?");
+
+const landingRows = [];
+
+
+sqliteDb.exec({
+    sql: `
+        SELECT
+            rp.round_id,
+            rp.id AS round_player_id,
+            rp.team_id,
+            p.name AS player_name,
+            tl.hole_number,
+            tl.throw_number,
+            tl.landing_type
+
+        FROM throw_landings tl
+
+        JOIN round_players rp
+            ON rp.id = tl.round_player_id
+
+        JOIN players p
+            ON p.id = rp.player_id
+
+        ORDER BY
+            rp.round_id,
+            tl.hole_number,
+            tl.throw_number;
+    `,
+    rowMode: "object",
+    resultRows: landingRows
+});
+
+console.log("HÄMTADE KASTLANDNINGAR:", landingRows);
 
 
     // =====================================================
@@ -15297,7 +16068,34 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
             .push(hole);
     }
 
+// -----------------------------------------------------
+// Landningar per round_player
+// -----------------------------------------------------
 
+const landingsByRoundPlayer = new Map();
+
+for (const landing of landingRows) {
+
+    if (!landingsByRoundPlayer.has(landing.round_player_id)) {
+        landingsByRoundPlayer.set(
+            landing.round_player_id,
+            {}
+        );
+    }
+
+    const playerLandings =
+        landingsByRoundPlayer.get(landing.round_player_id);
+
+    const holeNumber = String(landing.hole_number);
+    const throwNumber = String(landing.throw_number);
+
+    if (!playerLandings[holeNumber]) {
+        playerLandings[holeNumber] = {};
+    }
+
+    playerLandings[holeNumber][throwNumber] =
+        landing.landing_type;
+}
     // -----------------------------------------------------
     // Par per runda
     // -----------------------------------------------------
@@ -15429,12 +16227,17 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
         // -------------------------------------------------
 
         const players = [];
+		const teamAssignments = {};
 
         const roundPlayers =
             playersByRound.get(round.round_id) ||
             [];
 
         for (const player of roundPlayers) {
+		if (player.team_id != null) {
+    teamAssignments[player.player_name] =
+        Number(player.team_id);
+}
 
             const playerRow = [
                 String(player.player_name ?? ""),
@@ -15487,7 +16290,16 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
                 );
             }
 
+// ---------------------------------------------
+// KASTLANDNINGAR
+// ---------------------------------------------
 
+const playerLandings =
+    landingsByRoundPlayer.get(
+        player.round_player_id
+    ) || {};
+
+playerRow.landings = playerLandings;
             players.push(playerRow);
         }
 
@@ -15520,22 +16332,35 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
             `${round.course_name} - ${dateOnly}`;
 
 
-        results.push({
+        
 
-            _roundId: round.round_id,
+console.log(
+    "ÅTERLÄSTA LANDNINGAR:",
+    round.round_id,
+    players.map(player => ({
+        namn: player[0],
+        landningar: player.landings
+    }))
+);
 
-            name: baseName,
+results.push({
 
-            data: {
-                text: text,
-                fileHash: round.file_hash,
-                header: header,
-                par: par,
-                players: players,
-                fileName:
-                    round.file_name || ""
-            }
-        });
+    _roundId: round.round_id,
+
+    name: baseName,
+
+    data: {
+    text: text,
+    fileHash: round.file_hash,
+    header: header,
+    par: par,
+    players: players,
+    teamAssignments: teamAssignments,
+    fileName:
+        round.file_name || "",
+    roundType: round.round_type || "singel"
+}
+});
     }
 
 
@@ -15570,11 +16395,26 @@ function saveAiCaddyCourseJsonFromTextarea(courseName) {
     // KLART
     // =====================================================
 
-    return results;
+    savedResultsCache = results;
+return savedResultsCache;
 }
-
 window.getSavedResultsFromSQLite =
     getSavedResultsFromSQLite;
+// =====================================================
+// HÄMTA ENDAST RUNDOR SOM SKA INGÅ I INDIVIDUELL STATISTIK
+// =====================================================
+
+function getIndividualStatResultsFromSQLite() {
+
+    const allResults = getSavedResultsFromSQLite();
+
+    return allResults.filter(result =>
+        result.data?.roundType === "singel"
+    );
+}
+
+window.getIndividualStatResultsFromSQLite =
+    getIndividualStatResultsFromSQLite;
 	
 	
 	function saveRoundToSQLite(csvData) {
@@ -15586,6 +16426,10 @@ window.getSavedResultsFromSQLite =
     const header = csvData.header;
     const parRow = csvData.par;
     const playersData = csvData.players;
+	const roundType = csvData.roundType || "singel";
+	const teamAssignments = csvData.teamAssignments || {};
+	const landingData = csvData.landingData || {};
+	console.log("LANDNINGSDATA VID SPARNING:", landingData);
 
     // =====================================================
     // 1. Hitta CourseName / LayoutName / datum
@@ -15732,27 +16576,33 @@ window.getSavedResultsFromSQLite =
     // 5. Round
     // =====================================================
 
-    sqliteDb.exec({
-        sql: `
-            INSERT INTO rounds (
-                layout_id,
-                start_date,
-                end_date,
-                source,
-                file_name,
-                file_hash
-            )
-            VALUES (?, ?, ?, ?, ?, ?);
-        `,
-        bind: [
-            layoutId,
-            startDate,
-            endDate,
-            "csv",
-            csvData.fileName || "",
-            csvData.fileHash ?? null
-        ]
-    });
+    // =====================================================
+// 5. Round
+// =====================================================
+
+sqliteDb.exec({
+    sql: `
+        INSERT INTO rounds (
+            layout_id,
+            start_date,
+            end_date,
+            source,
+            file_name,
+            file_hash,
+            round_type
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?);
+    `,
+    bind: [
+        layoutId,
+        startDate,
+        endDate,
+        "csv",
+        csvData.fileName || "",
+        csvData.fileHash ?? null,
+        roundType
+    ]
+});
 
     // Hämta det nya round_id
     const roundRows = [];
@@ -15776,6 +16626,8 @@ window.getSavedResultsFromSQLite =
     // =====================================================
     // 6. Spelare + round_players + hole_scores
     // =====================================================
+	// Håller reda på vilka lags landningar som redan sparats.
+const savedTeamLandings = new Set();
 
     for (const playerRow of playersData) {
 
@@ -15839,25 +16691,32 @@ window.getSavedResultsFromSQLite =
                 ? parseFloat(playerRow[7])
                 : null;
 
-        sqliteDb.exec({
-            sql: `
-                INSERT INTO round_players (
-                    round_id,
-                    player_id,
-                    score,
-                    plus_minus,
-                    round_rating
-                )
-                VALUES (?, ?, ?, ?, ?);
-            `,
-            bind: [
-                roundId,
-                playerId,
-                score,
-                plusMinus,
-                roundRating
-            ]
-        });
+        const teamId =
+    roundType === "parspel"
+        ? teamAssignments[playerName] ?? null
+        : null;
+
+sqliteDb.exec({
+    sql: `
+        INSERT INTO round_players (
+            round_id,
+            player_id,
+            score,
+            plus_minus,
+            round_rating,
+            team_id
+        )
+        VALUES (?, ?, ?, ?, ?, ?);
+    `,
+    bind: [
+        roundId,
+        playerId,
+        score,
+        plusMinus,
+        roundRating,
+        teamId
+    ]
+});
 
         // Hämta round_player_id
         const roundPlayerRows = [];
@@ -15872,6 +16731,52 @@ window.getSavedResultsFromSQLite =
 
         const roundPlayerId =
             roundPlayerRows[0].id;
+			// -------------------------------------------------
+// LANDNINGSREGISTRERING
+// -------------------------------------------------
+
+const landingKey = roundType === "parspel"
+    ? String(teamId)
+    : playerName;
+
+if (
+    roundType !== "parspel" ||
+    !savedTeamLandings.has(landingKey)
+) {
+
+    const playerLandings = landingData[landingKey] || {};
+
+    const holeLandings = playerLandings;
+
+    for (const [holeNumber, throws] of Object.entries(holeLandings)) {
+
+        for (const [throwNumber, landingType] of Object.entries(throws)) {
+
+            sqliteDb.exec({
+                sql: `
+                    INSERT INTO throw_landings (
+                        round_player_id,
+                        hole_number,
+                        throw_number,
+                        landing_type
+                    )
+                    VALUES (?, ?, ?, ?);
+                `,
+                bind: [
+                    roundPlayerId,
+                    Number(holeNumber),
+                    Number(throwNumber),
+                    landingType
+                ]
+            });
+
+        }
+    }
+
+    if (roundType === "parspel") {
+        savedTeamLandings.add(landingKey);
+    }
+}
 
         // -------------------------------------------------
         // hole_scores
@@ -15930,7 +16835,9 @@ window.getSavedResultsFromSQLite =
             });
         }
     }
-
+// Töm cache efter att en ny runda sparats
+    savedResultsCache = null;
+	
     console.log(
         "✅ Runda sparad i SQLite:",
         {
@@ -16457,6 +17364,7 @@ function ensureColumn(tableName, columnName, definition) {
 // Befintliga poster får värdet 1 och förblir aktiva.
 ensureColumn("courses", "is_active", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("layouts", "is_active", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("rounds", "round_type", "TEXT NOT NULL DEFAULT 'singel'");
 
 
     // Kontrollera att alla 15 tabeller finns.
@@ -18186,10 +19094,31 @@ window.openLiveScoringView = function () {
         }
     });
 
-    // Visa live-poängräknaren.
-    live.style.display = "block";
-    live.style.width = "100%";
-    live.style.minHeight = "500px";
+   // Visa live-poängräknaren.
+live.style.display = "block";
+live.style.width = "100%";
+live.style.minHeight = "500px";
+
+// Återställ till startläget om ingen runda är aktiv.
+if (!window.liveRoundDraft) {
+
+    document.getElementById("liveRoundSetup").style.display = "block";
+
+    document.getElementById("liveHoleSection").style.display = "none";
+
+    const nextButton = document.getElementById("liveNextHole");
+
+    if (nextButton) {
+        nextButton.disabled = true;
+        nextButton.textContent = "Nästa hål →";
+    }
+
+    const holeMessage = document.getElementById("liveHoleMessage");
+
+    if (holeMessage) {
+        holeMessage.textContent = "";
+    }
+}
 
     window.scrollTo(0, 0);
 
@@ -18241,19 +19170,21 @@ window.closeLiveScoringView = function () {
 // Läser befintliga poster från SQLite.
 // =====================================================
 
+
 window.initLiveCourseSelector = function () {
-    const courseSelect = document.getElementById("liveCourseSelect");
+    const courseSearch = document.getElementById("liveCourseSearch");
+    const suggestionsBox = document.getElementById("liveCourseSuggestions");
     const layoutSelect = document.getElementById("liveLayoutSelect");
     const layoutInfo = document.getElementById("liveLayoutInfo");
 
-    if (!courseSelect || !layoutSelect || !layoutInfo) {
+    if (!courseSearch || !suggestionsBox || !layoutSelect || !layoutInfo) {
         console.error("Live-vyns väljare saknas i HTML.");
         return;
     }
 
     if (!window.sqliteDb) {
-        courseSelect.innerHTML =
-            '<option value="">SQLite är inte redo</option>';
+        courseSearch.disabled = true;
+        courseSearch.placeholder = "SQLite är inte redo";
         return;
     }
 
@@ -18266,14 +19197,14 @@ window.initLiveCourseSelector = function () {
                 c.name AS course_name,
                 l.id AS layout_id,
                 l.name AS layout_name,
-l.holes,
-l.par,
-l.is_active
-FROM courses c
-JOIN layouts l ON l.course_id = c.id
-WHERE c.is_active = 1
-  AND l.is_active = 1
-ORDER BY c.name, l.name;
+                l.holes,
+                l.par,
+                l.is_active
+            FROM courses c
+            JOIN layouts l ON l.course_id = c.id
+            WHERE c.is_active = 1
+              AND l.is_active = 1
+            ORDER BY c.name, l.name;
         `,
         rowMode: "object",
         callback: row => courses.push(row)
@@ -18284,6 +19215,7 @@ ORDER BY c.name, l.name;
     courses.forEach(row => {
         if (!courseMap.has(row.course_id)) {
             courseMap.set(row.course_id, {
+                id: row.course_id,
                 name: row.course_name,
                 layouts: []
             });
@@ -18291,32 +19223,32 @@ ORDER BY c.name, l.name;
 
         courseMap.get(row.course_id).layouts.push(row);
     });
+// Nollställ tidigare val när en ny runda ska startas
+courseSearch.value = "";
+suggestionsBox.innerHTML = "";
+suggestionsBox.style.display = "none";
 
-    courseSelect.innerHTML =
-        '<option value="">Välj bana...</option>';
+layoutSelect.innerHTML =
+    '<option value="">Välj först en bana</option>';
+layoutSelect.value = "";
+layoutSelect.disabled = true;
 
-    courseMap.forEach((course, id) => {
-        const option = document.createElement("option");
-        option.value = String(id);
-        option.textContent = course.name;
-        courseSelect.appendChild(option);
-    });
+layoutInfo.textContent = "Välj en bana och layout.";
+    let selectedCourseId = null;
 
-    layoutSelect.innerHTML =
-        '<option value="">Välj först en bana</option>';
-    layoutSelect.disabled = true;
+    function normalizeName(value) {
+        return String(value || "")
+            .toLocaleLowerCase("sv-SE")
+            .trim();
+    }
 
-    courseSelect.onchange = function () {
+    function selectCourse(course) {
+        selectedCourseId = course.id;
+        courseSearch.value = course.name;
+        suggestionsBox.style.display = "none";
+
         layoutSelect.innerHTML =
             '<option value="">Välj layout...</option>';
-
-        const course = courseMap.get(Number(courseSelect.value));
-
-        if (!course) {
-            layoutSelect.disabled = true;
-            layoutInfo.textContent = "Välj en bana och layout.";
-            return;
-        }
 
         course.layouts.forEach(layout => {
             const option = document.createElement("option");
@@ -18327,13 +19259,76 @@ ORDER BY c.name, l.name;
         });
 
         layoutSelect.disabled = false;
-        layoutInfo.textContent = "Välj layout för att se informationen.";
+        layoutInfo.textContent =
+            "Välj layout för att se informationen.";
+    }
+
+    function showCourseSuggestions() {
+        const query = normalizeName(courseSearch.value);
+        suggestionsBox.innerHTML = "";
+
+        // Om söktexten ändras måste en ny bana väljas.
+        selectedCourseId = null;
+        layoutSelect.innerHTML =
+            '<option value="">Välj först en bana</option>';
+        layoutSelect.disabled = true;
+        layoutInfo.textContent = "Välj en bana och layout.";
+
+        const matches = [...courseMap.values()].filter(course =>
+            normalizeName(course.name).includes(query)
+        );
+
+        if (matches.length === 0) {
+            suggestionsBox.style.display = "none";
+            return;
+        }
+
+        matches.forEach(course => {
+            const item = document.createElement("div");
+            item.textContent = course.name;
+            item.style.cssText =
+                "padding:12px; cursor:pointer; border-bottom:1px solid #eee;";
+
+            item.addEventListener("mouseenter", () => {
+                item.style.background = "#eff6ff";
+            });
+
+            item.addEventListener("mouseleave", () => {
+                item.style.background = "white";
+            });
+
+            item.addEventListener("mousedown", event => {
+                event.preventDefault();
+                selectCourse(course);
+            });
+
+            suggestionsBox.appendChild(item);
+        });
+
+        suggestionsBox.style.display = "block";
+    }
+
+    courseSearch.oninput = showCourseSuggestions;
+    courseSearch.onfocus = showCourseSuggestions;
+
+    courseSearch.onblur = function () {
+        setTimeout(() => {
+            suggestionsBox.style.display = "none";
+        }, 150);
+    };
+
+    courseSearch.onkeydown = function (event) {
+        if (event.key === "Escape") {
+            suggestionsBox.style.display = "none";
+        }
     };
 
     layoutSelect.onchange = function () {
         const layoutId = Number(layoutSelect.value);
-        const layout = courses.find(
-            row => row.layout_id === layoutId
+
+        const layout = courses.find(row =>
+            row.layout_id === layoutId &&
+            row.course_id === selectedCourseId
         );
 
         if (!layout) {
@@ -18350,6 +19345,7 @@ ORDER BY c.name, l.name;
 
     console.log("Live-väljaren laddade", courses.length, "layouter.");
 };
+
 // =====================================================
 // LIVE-POÄNGRÄKNARE: SPELARVAL
 // Läser befintliga spelare från SQLite.
@@ -18360,6 +19356,9 @@ window.initLivePlayers = function () {
     const list = document.getElementById("livePlayersList");
     const info = document.getElementById("livePlayersInfo");
     const startButton = document.getElementById("liveStartRoundButton");
+	const roundModeSelect = document.getElementById("liveRoundMode");
+	const pairOptions = document.getElementById("livePairOptions");
+	const pairMethodSelect = document.getElementById("livePairMethod");
 
     if (!list || !info || !startButton || !window.sqliteDb) {
         console.error("Spelarväljaren eller SQLite saknas.");
@@ -18437,10 +19436,11 @@ window.initLivePlayers = function () {
         `;
 
         const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked =
+checkbox.type = "checkbox";
+checkbox.value = String(player.id);
+checkbox.checked =
     Number(player.id) === Number(activePlayerId);
-        checkbox.dataset.playerName = player.name;
+checkbox.dataset.playerName = player.name;
         checkbox.style.cssText = `
             width:20px;
             height:20px;
@@ -18500,52 +19500,239 @@ window.initLivePlayers = function () {
         details.append(summary, remainingContainer);
         list.appendChild(details);
     }
+function renderManualPairSetup(selectedPlayers) {
+    const pairSetup = document.getElementById("livePairSetup");
 
-    function updateSelection() {
-        const selected = list.querySelectorAll(
-            'input[type="checkbox"]:checked'
-        );
+    pairSetup.innerHTML = "";
 
-        info.textContent = `${selected.length} spelare valda.`;
-        startButton.disabled = selected.length === 0;
-        startButton.style.opacity =
-            selected.length ? "1" : "0.5";
+    if (selectedPlayers.length % 2 !== 0) {
+        pairSetup.textContent =
+            "Välj ett jämnt antal spelare för att skapa lagen.";
+        return;
     }
 
+    for (let i = 0; i < selectedPlayers.length; i += 2) {
+        const teamNumber = (i / 2) + 1;
+
+        const teamBox = document.createElement("div");
+        teamBox.style.cssText =
+            "padding:12px; margin-bottom:12px; border:1px solid #cbd5e1; border-radius:8px;";
+
+        const heading = document.createElement("strong");
+        heading.textContent = `Lag ${teamNumber}`;
+        teamBox.appendChild(heading);
+
+        [i, i + 1].forEach((playerIndex, memberIndex) => {
+            const select = document.createElement("select");
+
+            select.className = "live-manual-pair-player";
+            select.style.cssText =
+                "display:block; width:100%; padding:10px; margin-top:8px; border:1px solid #cbd5e1; border-radius:8px;";
+
+            selectedPlayers.forEach(player => {
+                const option = document.createElement("option");
+                option.value = player.id;
+                option.textContent = player.name;
+                select.appendChild(option);
+            });
+
+            select.value = selectedPlayers[playerIndex].id;
+
+            select.dataset.teamNumber = teamNumber;
+            select.dataset.memberNumber = memberIndex + 1;
+
+            teamBox.appendChild(select);
+        });
+
+        pairSetup.appendChild(teamBox);
+    }
+}
+function buildLiveTeams(selectedPlayers) {
+    if (
+        selectedPlayers.length < 2 ||
+        selectedPlayers.length % 2 !== 0
+    ) {
+        return null;
+    }
+
+    const teams = [];
+
+    // Slumpade lag
+    if (pairMethodSelect.value === "random") {
+        const shuffled = [...selectedPlayers];
+
+        // Fisher-Yates – blanda spelarna
+        for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] =
+                [shuffled[j], shuffled[i]];
+        }
+
+        for (let i = 0; i < shuffled.length; i += 2) {
+            teams.push({
+                id: teams.length + 1,
+                name: `Lag ${teams.length + 1}`,
+                players: [shuffled[i], shuffled[i + 1]],
+                scores: {}
+            });
+        }
+
+        return teams;
+    }
+
+    // Manuellt valda lag
+    const selects = document.querySelectorAll(
+        "#livePairSetup .live-manual-pair-player"
+    );
+
+    if (selects.length !== selectedPlayers.length) {
+        return null;
+    }
+
+    const selectedIds = selectedPlayers.map(player => player.id);
+    const usedIds = [];
+
+    for (let i = 0; i < selects.length; i += 2) {
+        const firstId = Number(selects[i].value);
+        const secondId = Number(selects[i + 1].value);
+
+        if (
+            firstId === secondId ||
+            usedIds.includes(firstId) ||
+            usedIds.includes(secondId) ||
+            !selectedIds.includes(firstId) ||
+            !selectedIds.includes(secondId)
+        ) {
+            return null;
+        }
+
+        usedIds.push(firstId, secondId);
+
+        teams.push({
+            id: teams.length + 1,
+            name: `Lag ${teams.length + 1}`,
+            players: [
+                selectedPlayers.find(p => p.id === firstId),
+                selectedPlayers.find(p => p.id === secondId)
+            ],
+            scores: {}
+        });
+    }
+
+    if (usedIds.length !== selectedPlayers.length) {
+        return null;
+    }
+
+    return teams;
+}
+    function updateSelection() {
+    const selected = list.querySelectorAll(
+        'input[type="checkbox"]:checked'
+    );
+
+    const isPairs = roundModeSelect.value === "parspel";
+
+    pairOptions.style.display = isPairs ? "block" : "none";
+	const pairSetup = document.getElementById("livePairSetup");
+
+if (
+    isPairs &&
+    pairMethodSelect.value === "manual" &&
+    selected.length >= 2 &&
+    selected.length % 2 === 0
+) {
+    const selectedPlayers = [...selected].map(checkbox => ({
+        id: Number(checkbox.value),
+        name: checkbox.dataset.playerName
+    }));
+
+    renderManualPairSetup(selectedPlayers);
+} else {
+    pairSetup.innerHTML = "";
+}
+    info.textContent = `${selected.length} spelare valda.`;
+
+    if (isPairs && selected.length % 2 !== 0) {
+        info.textContent +=
+            " Parspel kräver ett jämnt antal spelare.";
+    }
+
+    startButton.disabled =
+        selected.length === 0 ||
+        (isPairs && selected.length % 2 !== 0);
+
+    startButton.style.opacity =
+        startButton.disabled ? "0.5" : "1";
+}
+
     list.onchange = updateSelection;
+	roundModeSelect.onchange = updateSelection;
+	pairMethodSelect.onchange = updateSelection;
     updateSelection();
 
     startButton.onclick = function () {
-        const selectedPlayers = [
-            ...list.querySelectorAll(
-                'input[type="checkbox"]:checked'
-            )
-        ].map(checkbox => ({
-            id: Number(checkbox.value),
-            name: checkbox.dataset.playerName
-        }));
+    const selectedPlayers = [
+        ...list.querySelectorAll(
+            'input[type="checkbox"]:checked'
+        )
+    ].map(checkbox => ({
+        id: Number(checkbox.value),
+        name: checkbox.dataset.playerName
+    }));
 
-        const layoutId = Number(
-            document.getElementById("liveLayoutSelect").value
-        );
+    const layoutId = Number(
+        document.getElementById("liveLayoutSelect").value
+    );
 
-        if (!layoutId || selectedPlayers.length === 0) {
-            info.textContent =
-                "Välj en layout och minst en spelare.";
-            return;
-        }
+    const roundType = roundModeSelect.value;
 
-        console.log("Förberedd live-runda:", {
-            layoutId,
-            players: selectedPlayers
+    if (!layoutId || selectedPlayers.length === 0) {
+        info.textContent =
+            "Välj en layout och minst en spelare.";
+        return;
+    }
+
+    // Singelspel
+    if (roundType === "singel") {
+        window.startLiveRoundDraft(layoutId, selectedPlayers, {
+            roundType: "singel"
         });
 
-        window.startLiveRoundDraft(layoutId, selectedPlayers);
-
         info.textContent =
-            `${selectedPlayers.length} spelare valda. ` +
-            "Poängregistreringen startas.";
-    };
+            `${selectedPlayers.length} spelare valda. Poängregistreringen startas.`;
+
+        return;
+    }
+
+    // Parspel – kontrollera jämnt antal spelare
+    if (selectedPlayers.length % 2 !== 0) {
+        info.textContent =
+            "Parspel kräver ett jämnt antal spelare.";
+        return;
+    }
+
+    // Skapa lagen
+    const teams = buildLiveTeams(selectedPlayers);
+
+    if (!teams) {
+        info.textContent =
+            "Lagindelningen är inte giltig. Kontrollera att varje spelare bara finns i ett lag.";
+        return;
+    }
+
+    console.log("Förberedd parspelsrunda:", {
+        layoutId,
+        teams
+    });
+
+    window.startLiveRoundDraft(layoutId, selectedPlayers, {
+        roundType: "parspel",
+        teams: teams
+    });
+
+    info.textContent =
+        `${teams.length} lag skapade. Poängregistreringen startas.`;
+};
 };
 // =====================================================
 // LIVE-POÄNGRÄKNARE: HÅLVY (LOKALT TEST, INGEN SPARNING)
@@ -18554,7 +19741,7 @@ window.initLivePlayers = function () {
 window.liveRoundDraft = null;
 
 
-window.startLiveRoundDraft = function (layoutId, players) {
+window.startLiveRoundDraft = function (layoutId, players, options = {}) {
     const layouts = [];
 
     window.sqliteDb.exec({
@@ -18589,6 +19776,8 @@ window.startLiveRoundDraft = function (layoutId, players) {
     
 window.liveRoundDraft = {
     layoutId,
+	roundType: options.roundType || "singel",
+	teams: options.teams || [],
     layout,
     holeOrder,
     currentIndex: 0,
@@ -18679,7 +19868,13 @@ window.buildLiveRoundCsvData = function (round, endTime = new Date()) {
         );
     }
 
-    const missingScores = round.players.flatMap(player =>
+    const missingScores = round.roundType === "parspel"
+    ? round.teams.flatMap(team =>
+        holeOrder
+            .filter(hole => team.scores[hole] === undefined)
+            .map(hole => `${team.name}, hål ${hole}`)
+    )
+    : round.players.flatMap(player =>
         holeOrder
             .filter(hole => player.scores[hole] === undefined)
             .map(hole => `${player.name}, hål ${hole}`)
@@ -18712,8 +19907,68 @@ window.buildLiveRoundCsvData = function (round, endTime = new Date()) {
             return holeOrder.includes(hole) ? parByHole[hole] : "";
         })
     ];
+	const teamAssignments = {};
+	// =========================================
+// LANDNINGSDATA FÖR ALLA HÅL
+// =========================================
 
-    const players = round.players.map(player => {
+const landingData = {};
+
+if (round.roundType === "parspel") {
+
+    round.teams.forEach((team, index) => {
+
+        const teamId = index + 1;
+
+        landingData[String(teamId)] = team.landings || {};
+
+    });
+
+} else {
+
+    round.players.forEach(player => {
+
+        landingData[player.name] = player.landings || {};
+
+    });
+
+}
+
+if (round.roundType === "parspel") {
+    round.teams.forEach((team, index) => {
+        team.players.forEach(member => {
+            teamAssignments[member.name] = index + 1;
+        });
+    });
+}
+    const players = round.roundType === "parspel"
+    ? round.teams.flatMap(team => {
+        const total = holeOrder.reduce(
+            (sum, hole) => sum + Number(team.scores[hole]), 0
+        );
+
+        const totalPar = holeOrder.reduce(
+            (sum, hole) => sum + Number(parByHole[hole]), 0
+        );
+
+        return team.players.map(member => [
+            member.name,
+            round.layout.course_name,
+            round.layout.layout_name,
+            startDate,
+            endDateString,
+            total,
+            total - totalPar,
+            "",
+            ...Array.from({ length: 18 }, (_, i) => {
+                const hole = i + 1;
+                return holeOrder.includes(hole)
+                    ? team.scores[hole]
+                    : "";
+            })
+        ]);
+    })
+    : round.players.map(player => {
         const total = holeOrder.reduce(
             (sum, hole) => sum + Number(player.scores[hole]), 0
         );
@@ -18733,18 +19988,23 @@ window.buildLiveRoundCsvData = function (round, endTime = new Date()) {
             "",
             ...Array.from({ length: 18 }, (_, i) => {
                 const hole = i + 1;
-                return holeOrder.includes(hole) ? player.scores[hole] : "";
+                return holeOrder.includes(hole)
+                    ? player.scores[hole]
+                    : "";
             })
         ];
     });
 
     return {
-        header,
-        par,
-        players,
-        fileName: `Min Score - ${round.layout.course_name} - ${startDate.split(" ")[0]}`,
-        fileHash: null
-    };
+    header,
+    par,
+    players,
+    roundType: round.roundType || "singel",
+    teamAssignments,
+    landingData,
+    fileName: `Min Score - ${round.layout.course_name} - ${startDate.split(" ")[0]}`,
+    fileHash: null
+};
 };
 
 
@@ -18872,10 +20132,25 @@ window.renderLiveHole = function () {
     }
 
     
+const scoringGroups = round.roundType === "parspel"
+    ? round.teams.map(team => ({
+        ...team,
+        name: team.name,
+        displayName: team.players.map(p => p.name).join(" & "),
+        isTeam: true
+    }))
+    : round.players.map(player => ({
+    ...player,
+    originalPlayer: player,
+    landings: player.landings || {},
+    displayName: player.name,
+    isTeam: false
+}));
+
 const completedHoles = round.holeOrder.filter(hole =>
-    round.players.length > 0 &&
-    round.players.every(player =>
-        player.scores[hole] !== undefined
+    scoringGroups.length > 0 &&
+    scoringGroups.every(group =>
+        group.scores[hole] !== undefined
     )
 );
 
@@ -18939,7 +20214,33 @@ for (let index = startIndex; index < endIndex; index++) {
 
 overview.appendChild(holeGrid);
 
-    round.players.forEach(player => {
+	const landingTypes = [
+    { value: "basket", label: "Korg" },
+    { value: "fairway", label: "Fairway" },
+    { value: "outside_fairway", label: "Utanför fairway" },
+    { value: "c1", label: "Cirkel 1" },
+    { value: "c2", label: "Cirkel 2" },
+    { value: "parked", label: "Parkerad" },
+    { value: "ob", label: "OB" }
+];
+const nextThrowLabels = {
+    basket: "Korg",
+    parked: "Parkerad",
+    c1: "Cirkel 1",
+    c2: "Cirkel 2",
+    fairway: "Fairway",
+    outside_fairway: "Utanför fairway",
+    ob: "OB"
+};
+    scoringGroups.forEach(player => {
+	// Landningsregistreringar för varje spelare eller lag.
+if (!player.landings) {
+    player.landings = {};
+}
+
+if (!player.landings[holeNumber]) {
+    player.landings[holeNumber] = {};
+}
         if (!player.scores) player.scores = {};
 
         const card = document.createElement("div");
@@ -18952,7 +20253,7 @@ nameRow.style.cssText =
     "display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:4px;margin-bottom:4px;";
 
 const name = document.createElement("strong");
-name.textContent = player.name;
+name.textContent = player.displayName;
 name.style.cssText =
     "font-size:17px;min-width:0;text-align:center;grid-column:2;";
 
@@ -18962,7 +20263,7 @@ nameRow.appendChild(name);
         let personalAverage = "–";
         let personalBirdie = "–";
 
-        const allResults = getSavedResultsFromSQLite();
+        const allResults = getIndividualStatResultsFromSQLite();
 
         const matchingRounds = allResults.filter(r => {
             const itemString = JSON.stringify(r).toLowerCase();
@@ -19035,8 +20336,9 @@ nameRow.appendChild(name);
         statsLine.style.cssText =
             "font-size:12px;color:#475569;margin-bottom:7px;line-height:1.35;";
 
-        statsLine.textContent =
-            `Snitt: ${personalAverage} · Birdie: ${personalBirdie} · Fältets birdie: ${globalBirdie || "–"}`;
+        statsLine.textContent = round.roundType === "parspel"
+    ? `Gemensamt lagresultat · Fältets birdie: ${globalBirdie || "–"}`
+    : `Snitt: ${personalAverage} · Birdie: ${personalBirdie} · Fältets birdie: ${globalBirdie || "–"}`;
 
         const row = document.createElement("div");
         row.style.cssText =
@@ -19071,9 +20373,18 @@ nameRow.appendChild(name);
             "margin-top:8px;padding:8px;border-radius:7px;";
 
         function updateScore(value) {
-            player.scores[holeNumber] = value;
-            window.renderLiveHole();
-        }
+    if (round.roundType === "parspel") {
+        const team = round.teams.find(t => t.id === player.id);
+
+        if (!team) return;
+
+        team.scores[holeNumber] = value;
+    } else {
+        player.scores[holeNumber] = value;
+    }
+
+    window.renderLiveHole();
+}
 
         minus.onclick = function () {
             const current = player.scores[holeNumber];
@@ -19103,6 +20414,192 @@ nameRow.appendChild(name);
 
         row.append(minus, score, plus);
 		card.append(nameRow, statsLine, row, parButton);
+		// =========================================
+// LANDNINGSREGISTRERING
+// =========================================
+
+const landingEntries = Object.entries(
+    player.landings[holeNumber]
+).sort((a, b) => Number(a[0]) - Number(b[0]));
+
+const lastLanding = landingEntries.length > 0
+    ? landingEntries[landingEntries.length - 1][1]
+    : null;
+
+const currentThrowNumber = landingEntries.length + 1;
+console.log("KASTSTATUS:", {
+    spelare: player.displayName,
+    landings: player.landings[holeNumber],
+    antal: landingEntries.length,
+    nästaKast: currentThrowNumber,
+    senasteLandning: lastLanding
+});
+
+const currentThrowLabel = currentThrowNumber === 1
+    ? "Drive"
+    : nextThrowLabels[lastLanding];
+
+const landingPanel = document.createElement("div");
+
+landingPanel.style.cssText = `
+    margin-top:8px;
+    padding:7px;
+    border-radius:7px;
+    background:#f1f5f9;
+    font-size:13px;
+`;
+
+const landingTitle = document.createElement("strong");
+
+landingTitle.textContent = lastLanding === "basket"
+    ? "Hålet avslutat"
+    : `Kast ${currentThrowNumber}: ${currentThrowLabel}`;
+
+landingPanel.appendChild(landingTitle);
+// Vågrät rad med landningsikoner.
+const landingButtonRow = document.createElement("div");
+
+landingButtonRow.style.cssText = `
+    display:flex;
+    flex-wrap:nowrap;
+    justify-content:space-between;
+    align-items:center;
+    gap:5px;
+    margin-top:7px;
+    overflow-x:auto;
+`;
+
+const landingIconSymbols = {
+    basket: "⛓",
+    parked: "◎",
+    c1: "●",
+    c2: "●",
+    fairway: "↟",
+    outside_fairway: "↟̶",
+    ob: "⊘"
+};
+
+const landingIconColors = {
+    basket: "#D5A52C",
+    fairway: "#269B58",
+    outside_fairway: "#269B58",
+    c1: "#269B58",
+    c2: "#D94141",
+    parked: "#D94141",
+    ob: "#D94141"
+};
+
+if (lastLanding !== "basket" || landingEntries.length > 0) {
+
+    landingTypes.forEach(type => {
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.title = type.label;
+    button.setAttribute("aria-label", type.label);
+
+    if (
+    type.value === "fairway" ||
+    type.value === "outside_fairway"
+) {
+
+    button.innerHTML = `
+    <svg
+        viewBox="0 0 40 40"
+        width="28"
+        height="28"
+        aria-hidden="true"
+    >
+        <!-- Grön fairway -->
+        <path
+            d="M11 35 L17 5 M29 35 L23 5"
+            fill="none"
+            stroke="#269B58"
+            stroke-width="4"
+            stroke-linecap="round"
+        />
+
+        ${type.value === "outside_fairway" ? `
+            <!-- Rött streck över fairway -->
+            <path
+                d="M6 20 L34 20"
+                fill="none"
+                stroke="#D94141"
+                stroke-width="4"
+                stroke-linecap="round"
+            />
+        ` : ""}
+    </svg>
+`;
+
+} else {
+
+    button.textContent = landingIconSymbols[type.value];
+
+}
+
+    button.style.cssText = `
+        flex:1 0 0;
+        min-width:32px;
+        height:36px;
+        padding:2px;
+        border:1px solid #cbd5e1;
+        border-radius:6px;
+        background:#fff;
+        color:${landingIconColors[type.value]};
+        font-size:23px;
+        font-weight:bold;
+        cursor:pointer;
+    `;
+
+    button.addEventListener("click", function () {
+
+    if (lastLanding === "basket") return;
+
+    const targetPlayer = player.originalPlayer || player;
+
+    if (!targetPlayer.landings) {
+        targetPlayer.landings = {};
+    }
+
+    if (!targetPlayer.landings[holeNumber]) {
+        targetPlayer.landings[holeNumber] = {};
+    }
+
+    // Registrera landningen
+    targetPlayer.landings[holeNumber][currentThrowNumber] = type.value;
+
+    // Räkna kast inklusive pliktkast
+    const holeLandings = targetPlayer.landings[holeNumber];
+
+    const totalStrokes = Object.values(holeLandings).reduce(
+        (total, landing) => total + (landing === "ob" ? 2 : 1),
+        0
+    );
+
+    // Uppdatera automatiskt scoren
+    targetPlayer.scores[holeNumber] = totalStrokes;
+
+    console.log("AUTOMATISK SCORE:", {
+        spelare: targetPlayer.name,
+        hål: holeNumber,
+        landningar: holeLandings,
+        score: totalStrokes
+    });
+
+    window.renderLiveHole();
+});
+
+ 
+
+    landingButtonRow.appendChild(button);
+});
+
+landingPanel.appendChild(landingButtonRow);
+
+}
+
+card.appendChild(landingPanel);
 
         // Summera alla registrerade resultat.
         let totalStrokes = 0;
@@ -19167,10 +20664,10 @@ container.appendChild(card);
         round.currentIndex === 0;
 
     const nextButton = document.getElementById("liveNextHole");
-    const allPlayersScored = round.players.length > 0 &&
-        round.players.every(player =>
-            player.scores[holeNumber] !== undefined
-        );
+const allPlayersScored = scoringGroups.length > 0 &&
+    scoringGroups.every(group =>
+        group.scores[holeNumber] !== undefined
+    );
 
     const isLastHole =
         round.currentIndex === round.holeOrder.length - 1;
@@ -19202,16 +20699,24 @@ container.appendChild(card);
 
 document.getElementById("liveNextHole").onclick = function () {
     const round = window.liveRoundDraft;
+	console.log("ROUND LANDINGS:", round.players.map(p => ({
+    namn: p.name,
+    landings: p.landings
+})));
     if (!round) return;
 
     const nextButton = document.getElementById("liveNextHole");
     const message = document.getElementById("liveHoleMessage");
     const holeNumber = round.holeOrder[round.currentIndex];
 
-    const allPlayersScored = round.players.length > 0 &&
-        round.players.every(player =>
-            player.scores[holeNumber] !== undefined
-        );
+    const scoringGroups = round.roundType === "parspel"
+    ? round.teams
+    : round.players;
+
+const allPlayersScored = scoringGroups.length > 0 &&
+    scoringGroups.every(group =>
+        group.scores[holeNumber] !== undefined
+    );
 
     if (!allPlayersScored) {
         message.textContent =
@@ -19225,6 +20730,7 @@ document.getElementById("liveNextHole").onclick = function () {
         window.renderLiveHole();
         return;
     }
+	
 
     // Sista hålet: kontrollera och spara rundan.
     nextButton.disabled = true;
@@ -19286,7 +20792,29 @@ document.getElementById("liveNextHole").onclick = function () {
         nextButton.textContent = "Försök spara igen";
     }
 };
+// Föregående hål
+document.getElementById("livePreviousHole").onclick = function () {
 
+    console.log("FÖREGÅENDE-KNAPPEN KLICKAD");
+
+    const round = window.liveRoundDraft;
+
+    console.log("CURRENT INDEX:", round?.currentIndex);
+
+    if (!round) return;
+
+    if (round.currentIndex > 0) {
+        round.currentIndex--;
+		console.log("LANDNINGAR EFTER TILLBAKAGÅNG:", 
+    round.players.map(p => ({
+        namn: p.name,
+        landningar: p.landings
+    }))
+);
+        console.log("NYTT INDEX:", round.currentIndex);
+        window.renderLiveHole();
+    }
+};
 
 
 
