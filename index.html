@@ -20062,7 +20062,35 @@ console.log("Adaptern är installerad:", typeof window.buildLiveRoundCsvData);
 
 
 
+// Kontrollera om alla spelare är klara med aktuellt hål.
+function areLiveHolePlayersComplete(round, holeNumber, groups) {
 
+    return groups.length > 0 && groups.every(group => {
+
+        const target = group.originalPlayer || group;
+
+        // Resultat måste vara registrerat.
+        if (target.scores?.[holeNumber] === undefined) {
+            return false;
+        }
+
+        // Har spelaren använt landningsikoner?
+        const landings = target.landings?.[holeNumber] || {};
+
+        const entries = Object.entries(landings)
+            .sort((a, b) => Number(a[0]) - Number(b[0]));
+
+        // Ingen landningsregistrering: vanligt resultat räcker.
+        if (entries.length === 0) {
+            return true;
+        }
+
+        // Landningsikoner används: senaste måste vara Korg.
+        const lastLanding = entries[entries.length - 1][1];
+
+        return lastLanding === "basket";
+    });
+}
 window.renderLiveHole = function () {
     const round = window.liveRoundDraft;
     if (!round) return;
@@ -20723,13 +20751,15 @@ container.appendChild(card);
     });
 
     document.getElementById("livePreviousHole").disabled =
-        round.currentIndex === 0;
+    round.currentIndex === 0;
 
-    const nextButton = document.getElementById("liveNextHole");
-const allPlayersScored = scoringGroups.length > 0 &&
-    scoringGroups.every(group =>
-        group.scores[holeNumber] !== undefined
-    );
+const nextButton = document.getElementById("liveNextHole");
+
+const allPlayersScored = areLiveHolePlayersComplete(
+    round,
+    holeNumber,
+    scoringGroups
+);
 
     const isLastHole =
         round.currentIndex === round.holeOrder.length - 1;
@@ -20775,10 +20805,11 @@ document.getElementById("liveNextHole").onclick = function () {
     ? round.teams
     : round.players;
 
-const allPlayersScored = scoringGroups.length > 0 &&
-    scoringGroups.every(group =>
-        group.scores[holeNumber] !== undefined
-    );
+const allPlayersScored = areLiveHolePlayersComplete(
+    round,
+    holeNumber,
+    scoringGroups
+);
 
     if (!allPlayersScored) {
         message.textContent =
