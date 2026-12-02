@@ -17365,8 +17365,27 @@ function ensureColumn(tableName, columnName, definition) {
 ensureColumn("courses", "is_active", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("layouts", "is_active", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("rounds", "round_type", "TEXT NOT NULL DEFAULT 'singel'");
+ensureColumn("round_players", "team_id", "INTEGER");
 
 
+	// Skapa tabell för landningsregistreringar
+db.exec(`
+    CREATE TABLE IF NOT EXISTS throw_landings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        round_player_id INTEGER NOT NULL,
+        hole_number INTEGER NOT NULL,
+        throw_number INTEGER NOT NULL,
+        landing_type TEXT NOT NULL,
+
+        UNIQUE(round_player_id, hole_number, throw_number),
+
+        FOREIGN KEY(round_player_id)
+            REFERENCES round_players(id)
+            ON DELETE CASCADE
+    )
+`);
+
+console.log("✅ SQLite: throw_landings kontrollerad");
     // Kontrollera att alla 15 tabeller finns.
     const tables = db.selectObjects(`
         SELECT name
@@ -20258,6 +20277,49 @@ name.style.cssText =
     "font-size:17px;min-width:0;text-align:center;grid-column:2;";
 
 nameRow.appendChild(name);
+// Knapp för att skriva om spelarens hål
+const rewriteButton = document.createElement("button");
+
+rewriteButton.type = "button";
+rewriteButton.textContent = "Skriv om hål";
+
+rewriteButton.style.cssText = `
+    font-size:11px;
+    padding:5px 7px;
+    border:1px solid #d97706;
+    border-radius:6px;
+    background:#fff7ed;
+    color:#9a3412;
+    cursor:pointer;
+    grid-column:3;
+    justify-self:end;
+`;
+
+rewriteButton.onclick = function () {
+
+    const targetPlayer = player.originalPlayer || player;
+
+    if (!confirm(`Vill du skriva om hål ${holeNumber} för ${player.displayName}?`)) {
+        return;
+    }
+
+    // Ta bort landningar för just detta hål
+    if (targetPlayer.landings) {
+        delete targetPlayer.landings[holeNumber];
+    }
+
+    // Nollställ resultatet för just detta hål
+    delete targetPlayer.scores[holeNumber];
+
+    window.renderLiveHole();
+};
+
+const hasResult = player.scores[holeNumber] !== undefined;
+
+rewriteButton.style.display =
+    hasResult && round.showRewriteButtons ? "block" : "none";
+
+nameRow.appendChild(rewriteButton);
 
         // Personlig statistik för just den här spelaren och hålet.
         let personalAverage = "–";
@@ -20725,11 +20787,15 @@ const allPlayersScored = scoringGroups.length > 0 &&
     }
 
     if (round.currentIndex < round.holeOrder.length - 1) {
-        nextButton.disabled = true;
-        round.currentIndex++;
-        window.renderLiveHole();
-        return;
-    }
+    nextButton.disabled = true;
+
+    // Dölj knappen Skriv om hål när vi går framåt igen
+    round.showRewriteButtons = false;
+
+    round.currentIndex++;
+    window.renderLiveHole();
+    return;
+}
 	
 
     // Sista hålet: kontrollera och spara rundan.
@@ -20804,6 +20870,7 @@ document.getElementById("livePreviousHole").onclick = function () {
     if (!round) return;
 
     if (round.currentIndex > 0) {
+	round.showRewriteButtons = true;
         round.currentIndex--;
 		console.log("LANDNINGAR EFTER TILLBAKAGÅNG:", 
     round.players.map(p => ({
