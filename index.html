@@ -19943,27 +19943,37 @@ window.liveRoundDraft = null;
 
 
 window.startLiveRoundDraft = function (layoutId, players, options = {}) {
-    const layouts = [];
 
-    window.sqliteDb.exec({
-        sql: `
-            SELECT
-                l.id AS layout_id,
-                l.name AS layout_name,
-                l.holes,
-                l.par,
-                l.hole_order,
-                c.name AS course_name
-            FROM layouts l
-            JOIN courses c ON c.id = l.course_id
-            WHERE l.id = ?;
-        `,
-        bind: [layoutId],
-        rowMode: "object",
-        callback: row => layouts.push(row)
-    });
+    const selectedOption =
+        document.getElementById("liveLayoutSelect").selectedOptions[0];
 
-    const layout = layouts[0];
+    const layoutName = selectedOption.textContent
+        .replace(/\s*\(\d+ hål, par \d+\)$/, "");
+
+    const courseName =
+        document.getElementById("liveCourseSearch").value;
+
+    const layout = window.sqliteDb.selectObjects(
+        `SELECT
+            l.id AS layout_id,
+            l.name AS layout_name,
+            l.holes,
+            l.par,
+            l.hole_order,
+            c.name AS course_name
+         FROM layouts l
+         JOIN courses c ON c.id = l.course_id
+         WHERE l.name = ?
+           AND c.name = ?`,
+        [layoutName, courseName]
+    )[0];
+
+    if (!layout || !layout.holes || !players.length) {
+        console.error("Layout eller spelare saknas.");
+        return;
+    }
+
+    // Fortsätt med resten av din befintliga funktion här.
 
     if (!layout || !layout.holes || !players.length) {
         console.error("Layout eller spelare saknas.");
