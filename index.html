@@ -19345,7 +19345,7 @@ return draft;
 // =====================================================
 
 
-window.initLiveCourseSelector = function () {
+window.initLiveCourseSelector = async function () {
     const courseSearch = document.getElementById("liveCourseSearch");
     const suggestionsBox = document.getElementById("liveCourseSuggestions");
     const layoutSelect = document.getElementById("liveLayoutSelect");
@@ -19364,25 +19364,47 @@ window.initLiveCourseSelector = function () {
 
     const courses = [];
 
-    window.sqliteDb.exec({
-        sql: `
-            SELECT
-                c.id AS course_id,
-                c.name AS course_name,
-                l.id AS layout_id,
-                l.name AS layout_name,
-                l.holes,
-                l.par,
-                l.is_active
-            FROM courses c
-            JOIN layouts l ON l.course_id = c.id
-            WHERE c.is_active = 1
-              AND l.is_active = 1
-            ORDER BY c.name, l.name;
-        `,
-        rowMode: "object",
-        callback: row => courses.push(row)
-    });
+try {
+    const response = await fetch(
+        "https://dgstat-api.dgstat.workers.dev/courses"
+    );
+
+    const courseData = await response.json();
+
+    if (!response.ok || !courseData.success) {
+        throw new Error("Kunde inte hämta banor från Turso.");
+    }
+
+    for (const course of courseData.courses) {
+        const layoutResponse = await fetch(
+            `https://dgstat-api.dgstat.workers.dev/layouts?course_id=${course.id}`
+        );
+
+        const layoutData = await layoutResponse.json();
+
+        if (!layoutResponse.ok || !layoutData.success) {
+            throw new Error(`Kunde inte hämta layouter för ${course.name}.`);
+        }
+
+        layoutData.layouts.forEach(layout => {
+            courses.push({
+                course_id: course.id,
+                course_name: course.name,
+                layout_id: layout.id,
+                layout_name: layout.name,
+                holes: layout.holes,
+                par: layout.par,
+                is_active: 1
+            });
+        });
+    }
+
+} catch (error) {
+    console.error("Fel vid hämtning av banor från Turso:", error);
+    courseSearch.disabled = true;
+    courseSearch.placeholder = "Kunde inte hämta banor";
+    return;
+}
 
     const courseMap = new Map();
 
@@ -20306,8 +20328,7 @@ window.renderLiveHole = function () {
     
 	
     // Hämta AI Caddys metadata för aktuell bana och hål.
-    const courseName = round.layout.course_name;
-    const caddyRows = [];
+        const caddyRows = [];
 
     window.sqliteDb.exec({
         sql: `
@@ -20319,11 +20340,11 @@ window.renderLiveHole = function () {
                 h.tip
             FROM course_caddy_holes h
             JOIN courses c ON c.id = h.course_id
-            WHERE c.name = ?
-              AND h.hole = ?
-            LIMIT 1;
+            WHERE h.layout_id = ?
+  AND h.hole = ?
+LIMIT 1;
         `,
-        bind: [courseName, holeNumber],
+        bind: [round.layoutId, holeNumber],
         rowMode: "object",
         callback: row => caddyRows.push(row)
     });
