@@ -19363,12 +19363,13 @@ window.initLiveCourseSelector = async function () {
     }
 
     const courses = [];
+	
 
 try {
     const response = await fetch(
         "https://dgstat-api.dgstat.workers.dev/courses"
     );
-
+	
     const courseData = await response.json();
 
     if (!response.ok || !courseData.success) {
@@ -19506,6 +19507,10 @@ layoutInfo.textContent = "Välj en bana och layout.";
 
     courseSearch.oninput = showCourseSuggestions;
     courseSearch.onfocus = showCourseSuggestions;
+	// Om sökfältet redan har fått fokus under hämtningen.
+if (document.activeElement === courseSearch) {
+    showCourseSuggestions();
+}
 
     courseSearch.onblur = function () {
         setTimeout(() => {
