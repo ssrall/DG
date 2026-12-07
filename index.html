@@ -1904,12 +1904,47 @@
 
 
 <div id="liveHoleSection"
-     style="display:none; margin-top:24px; max-width:100%; width:100%; margin-left:auto; margin-right:auto;">
 
-    <div style="text-align:center; margin-bottom:8px;">
-        <div id="liveHolePar" style="font-size:15px;">Par 3</div>
-		<div id="liveHoleProgress" style="margin-top:2px; font-size:12px;">Hål 1 av 18</div>
+     style="display:none; margin-top:8px; max-width:100%; width:100%; margin-left:auto; margin-right:auto;">
+	 <div style="position:relative; display:flex; justify-content:flex-start; margin-bottom:5px;">
+
+    <button type="button"
+            id="liveSettingsButton"
+            aria-label="Inställningar"
+            style="width:40px; height:40px; border:1px solid #cbd5e1;
+                   border-radius:8px; background:#fff; font-size:22px;">
+        ⚙️
+    </button>
+	
+
+    <div id="liveSettingsMenu"
+         style="display:none; position:absolute; top:44px; left:0;
+                z-index:1000; width:230px; padding:12px;
+                background:#fff; border:1px solid #cbd5e1;
+                border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.18);">
+
+        <strong>Inställningar</strong>
+
+<hr style="border:0;border-top:1px solid #ddd;margin:10px 0;">
+
+<label style="display:flex;align-items:center;gap:8px;font-size:14px;">
+    <input type="checkbox" id="liveShowLandingInfo">
+    Visa kastinformation
+</label>
+
+<hr style="border:0;border-top:1px solid #ddd;margin:10px 0;">
+
+<button type="button" id="liveMenuCancelRound"
+        style="width:100%;padding:9px;border:0;border-radius:7px;
+               background:#8b2525;color:white;text-align:left;">
+    ✕ Avbryt och ta bort rundan
+</button>
+
     </div>
+
+</div>
+
+    
 
     <div id="liveHoleOverview" style="margin:16px 0;"></div>
 
@@ -1928,13 +1963,7 @@
     </div>
 
     <p id="liveHoleMessage" role="status"></p>
-<button type="button"
-        id="liveCancelRound"
-        style="width:100%; min-height:48px; padding:12px; margin-top:20px;
-               border-radius:10px; cursor:pointer;
-               background:#8b2525; color:white; border:none;">
-    ✕ Avbryt och ta bort rundan
-</button>
+
     <button type="button"
             onclick="closeLiveScoringView()"
             style="width:100%; min-height:52px; padding:14px; margin-top:24px; border-radius:10px; cursor:pointer;">
@@ -19248,7 +19277,7 @@ window.saveLiveRoundDraft = function () {
 // AVBRYT OCH TA BORT PÅGÅENDE LIVE-RUNDA
 // =========================================
 
-document.getElementById("liveCancelRound").onclick = function () {
+document.getElementById("liveMenuCancelRound").onclick = function () {
 
     const confirmed = confirm(
         "Är du säker på att du vill ta bort denna runda?\n\n" +
@@ -20178,10 +20207,37 @@ console.log("Adaptern är installerad:", typeof window.buildLiveRoundCsvData);
     }
 
     roundInfo.style.cssText =
-        "font-size:15px;text-align:center;margin-bottom:18px;line-height:1.5;";
+    "font-size:13px;text-align:left;margin:0;line-height:1.3;flex:1;min-width:0;";
 
-    roundInfo.textContent =
-        `${layout.course_name} – ${layout.layout_name} · ${layout.holes} hål · Par ${layout.par}`;
+roundInfo.textContent =
+    `${layout.course_name} – ${layout.layout_name} · ${layout.holes} hål · Par ${layout.par}`;
+
+const settingsRow = document.createElement("div");
+settingsRow.style.cssText =
+    "display:flex;align-items:center;gap:8px;margin-bottom:12px;";
+
+const settingsButton = document.getElementById("liveSettingsButton");
+
+settingsButton.style.cssText =
+    "flex:0 0 36px;width:36px;height:36px;padding:0;border:none;background:transparent;font-size:23px;cursor:pointer;";
+
+settingsRow.append(settingsButton, roundInfo);
+const settingsMenu = document.getElementById("liveSettingsMenu");
+
+settingsButton.onclick = function () {
+    settingsMenu.style.display =
+        settingsMenu.style.display === "none" ? "block" : "none";
+};
+const showLandingCheckbox =
+    document.getElementById("liveShowLandingInfo");
+
+showLandingCheckbox.onchange = function () {
+    window.renderLiveHole();
+};
+
+const liveSection = document.getElementById("liveHoleSection");
+
+liveSection.insertBefore(settingsRow, liveSection.firstChild);
 
     window.renderLiveHole();
 };
@@ -20283,11 +20339,7 @@ window.renderLiveHole = function () {
     const holeTip = caddyHole?.tip || "";
     const globalBirdie = caddyHole?.globalBirdie || "";
 
-    document.getElementById("liveHolePar").textContent =
-        `Par ${currentPar} · ${holeLength}`;
-    document.getElementById("liveHoleProgress").textContent =
-        `Hål ${round.currentIndex + 1} av ${round.holeOrder.length}`;
-		
+    		
     
 
     const container = document.getElementById("liveHolePlayers");
@@ -20579,7 +20631,7 @@ rewriteButton.style.display =
 
         const parButton = document.createElement("button");
         parButton.type = "button";
-        parButton.textContent = `Par (${currentPar})`;
+        parButton.textContent = `Par (${currentPar}) · ${holeLength}`;
         parButton.style.cssText =
     "min-height:36px;padding:6px 12px;border-radius:7px;border:1px solid #aaa;background:#fff;color:#222;font-size:13px;";
 
@@ -20671,6 +20723,10 @@ landingTitle.textContent = lastLanding === "basket"
     : `Kast ${currentThrowNumber}: ${currentThrowLabel}`;
 
 landingPanel.appendChild(landingTitle);
+const showLandingInfo =
+    document.getElementById("liveShowLandingInfo")?.checked || false;
+
+landingTitle.style.display = showLandingInfo ? "block" : "none";
 // Vågrät rad med landningsikoner.
 const landingButtonRow = document.createElement("div");
 
@@ -20811,6 +20867,7 @@ if (lastLanding !== "basket" || landingEntries.length > 0) {
 });
 
 landingPanel.appendChild(landingButtonRow);
+landingButtonRow.style.display = showLandingInfo ? "flex" : "none";
 
 }
 
