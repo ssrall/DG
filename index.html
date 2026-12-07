@@ -1904,13 +1904,11 @@
 
 
 <div id="liveHoleSection"
-     style="display:none; margin-top:24px; max-width:100px; width:100%; margin-left:auto; margin-right:auto;">
+     style="display:none; margin-top:24px; max-width:100%; width:100%; margin-left:auto; margin-right:auto;">
 
     <div style="text-align:center; margin-bottom:8px;">
-        <div style="font-size:11px; color:#666;">AKTUELLT HÅL</div>
-<div id="liveHoleNumber" style="font-size:28px; font-weight:bold;">1</div>
-<div id="liveHolePar" style="font-size:15px;">Par 3</div>
-<div id="liveHoleProgress" style="margin-top:2px; font-size:12px;">Hål 1 av 18</div>
+        <div id="liveHolePar" style="font-size:15px;">Par 3</div>
+		<div id="liveHoleProgress" style="margin-top:2px; font-size:12px;">Hål 1 av 18</div>
     </div>
 
     <div id="liveHoleOverview" style="margin:16px 0;"></div>
@@ -1930,7 +1928,13 @@
     </div>
 
     <p id="liveHoleMessage" role="status"></p>
-
+<button type="button"
+        id="liveCancelRound"
+        style="width:100%; min-height:48px; padding:12px; margin-top:20px;
+               border-radius:10px; cursor:pointer;
+               background:#8b2525; color:white; border:none;">
+    ✕ Avbryt och ta bort rundan
+</button>
     <button type="button"
             onclick="closeLiveScoringView()"
             style="width:100%; min-height:52px; padding:14px; margin-top:24px; border-radius:10px; cursor:pointer;">
@@ -17606,7 +17610,22 @@ async function migrateCaddyHolesToLayouts() {
             //
             // "local" är SQLite:s Kvvfs-databas.
             //
-            sqliteDb = new sqlite3.oo1.JsStorageDb("local");
+			sqliteDb = new sqlite3.oo1.JsStorageDb("local");
+			// =========================================
+// TABELL FÖR PÅGÅENDE LIVE-RUNDA
+// =========================================
+
+sqliteDb.exec({
+    sql: `
+        CREATE TABLE IF NOT EXISTS live_round_draft (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            draft_json TEXT NOT NULL,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+    `
+});
+
+console.log("✅ Live Round Draft-tabell redo.");
 			// =====================================================
 // RIKTIG SQLITE-DATABAS – SCHEMA TEST
 // =====================================================
@@ -19118,7 +19137,11 @@ live.style.display = "block";
 live.style.width = "100%";
 live.style.minHeight = "500px";
 
-// Återställ till startläget om ingen runda är aktiv.
+// Försök läsa sparad runda om ingen är aktiv.
+if (!window.liveRoundDraft) {
+    window.loadLiveRoundDraft();
+}
+
 if (!window.liveRoundDraft) {
 
     document.getElementById("liveRoundSetup").style.display = "block";
@@ -19137,6 +19160,14 @@ if (!window.liveRoundDraft) {
     if (holeMessage) {
         holeMessage.textContent = "";
     }
+}
+else {
+
+    document.getElementById("liveRoundSetup").style.display = "none";
+
+    document.getElementById("liveHoleSection").style.display = "block";
+
+    window.renderLiveHole();
 }
 
     window.scrollTo(0, 0);
@@ -19181,7 +19212,102 @@ window.closeLiveScoringView = function () {
 
     window.scrollTo(0, 0);
 };
+// =========================================
+// SPARA PÅGÅENDE LIVE-RUNDA
+// =========================================
 
+window.saveLiveRoundDraft = function () {
+
+    const round = window.liveRoundDraft;
+
+    if (!round || !window.sqliteDb) {
+        return;
+    }
+
+    const draftJson = JSON.stringify(round);
+
+    window.sqliteDb.exec({
+        sql: `
+            INSERT INTO live_round_draft (
+                id,
+                draft_json,
+                updated_at
+            )
+            VALUES (1, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id)
+            DO UPDATE SET
+                draft_json = excluded.draft_json,
+                updated_at = CURRENT_TIMESTAMP;
+        `,
+        bind: [draftJson]
+    });
+
+    console.log("✅ Live-runda sparad i SQLite.");
+};
+// =========================================
+// AVBRYT OCH TA BORT PÅGÅENDE LIVE-RUNDA
+// =========================================
+
+document.getElementById("liveCancelRound").onclick = function () {
+
+    const confirmed = confirm(
+        "Är du säker på att du vill ta bort denna runda?\n\n" +
+        "Alla registrerade resultat och kast i den pågående rundan kommer att raderas. Detta går inte att ångra."
+    );
+
+    if (!confirmed) return;
+
+    // Ta bort det sparade utkastet från SQLite.
+    window.sqliteDb.exec({
+        sql: "DELETE FROM live_round_draft WHERE id = 1;"
+    });
+
+    // Nollställ den aktiva rundan.
+    window.liveRoundDraft = null;
+
+    // Visa startsidan för Live Score.
+    document.getElementById("liveHoleSection").style.display = "none";
+    document.getElementById("liveRoundSetup").style.display = "block";
+
+    console.log("🗑️ Pågående Live-runda borttagen.");
+};
+// =========================================
+// LÄS PÅGÅENDE LIVE-RUNDA
+// =========================================
+
+window.loadLiveRoundDraft = function () {
+
+    if (!window.sqliteDb) {
+        console.warn("SQLite-databasen är inte öppen.");
+        return null;
+    }
+
+    const rows = [];
+
+    window.sqliteDb.exec({
+        sql: `
+            SELECT draft_json
+            FROM live_round_draft
+            WHERE id = 1;
+        `,
+        rowMode: "object",
+        resultRows: rows
+    });
+
+    if (rows.length === 0) {
+        console.log("Inget sparat live-utkast hittades.");
+        return null;
+    }
+
+    const draft = JSON.parse(rows[0].draft_json);
+
+// Lägg tillbaka rundan som aktiv runda.
+window.liveRoundDraft = draft;
+
+console.log("✅ Live-runda läst från SQLite:", draft);
+
+return draft;
+};
 
 
 // =====================================================
@@ -20157,7 +20283,6 @@ window.renderLiveHole = function () {
     const holeTip = caddyHole?.tip || "";
     const globalBirdie = caddyHole?.globalBirdie || "";
 
-    document.getElementById("liveHoleNumber").textContent = holeNumber;
     document.getElementById("liveHolePar").textContent =
         `Par ${currentPar} · ${holeLength}`;
     document.getElementById("liveHoleProgress").textContent =
@@ -20292,17 +20417,17 @@ if (!player.landings[holeNumber]) {
 
         const card = document.createElement("div");
         card.style.cssText =
-            "border:1px solid #ddd;border-radius:9px;padding:9px;margin-bottom:8px;";
+    "border:1px solid #ddd;border-radius:9px;padding:6px;margin-bottom:5px;";
 
         
         const nameRow = document.createElement("div");
 nameRow.style.cssText =
-    "display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:4px;margin-bottom:4px;";
+    "display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;margin-bottom:5px;";
 
 const name = document.createElement("strong");
 name.textContent = player.displayName;
 name.style.cssText =
-    "font-size:17px;min-width:0;text-align:center;grid-column:2;";
+    "font-size:16px;min-width:0;text-align:left;white-space:nowrap;";
 
 nameRow.appendChild(name);
 // Knapp för att skriva om spelarens hål
@@ -20319,9 +20444,8 @@ rewriteButton.style.cssText = `
     background:#fff7ed;
     color:#9a3412;
     cursor:pointer;
-    grid-column:3;
-    justify-self:end;
-`;
+    
+	`;
 
 rewriteButton.onclick = function () {
 
@@ -20347,7 +20471,7 @@ const hasResult = player.scores[holeNumber] !== undefined;
 rewriteButton.style.display =
     hasResult && round.showRewriteButtons ? "block" : "none";
 
-nameRow.appendChild(rewriteButton);
+
 
         // Personlig statistik för just den här spelaren och hålet.
         let personalAverage = "–";
@@ -20424,11 +20548,12 @@ nameRow.appendChild(rewriteButton);
 
         const statsLine = document.createElement("div");
         statsLine.style.cssText =
-            "font-size:12px;color:#475569;margin-bottom:7px;line-height:1.35;";
+    "font-size:10px;color:#475569;margin:0;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;min-width:0;";
 
         statsLine.textContent = round.roundType === "parspel"
     ? `Gemensamt lagresultat · Fältets birdie: ${globalBirdie || "–"}`
-    : `Snitt: ${personalAverage} · Birdie: ${personalBirdie} · Fältets birdie: ${globalBirdie || "–"}`;
+    : `Snitt: ${personalAverage} · Birdie: ${personalBirdie}`;
+	nameRow.appendChild(statsLine);
 
         const row = document.createElement("div");
         row.style.cssText =
@@ -20503,7 +20628,7 @@ nameRow.appendChild(rewriteButton);
                 : "1px solid #aaa";
 
         row.append(minus, score, plus);
-		card.append(nameRow, statsLine, row, parButton);
+		card.append(nameRow, rewriteButton, row, parButton);
 		// =========================================
 // LANDNINGSREGISTRERING
 // =========================================
@@ -20532,8 +20657,8 @@ const currentThrowLabel = currentThrowNumber === 1
 const landingPanel = document.createElement("div");
 
 landingPanel.style.cssText = `
-    margin-top:8px;
-    padding:7px;
+    margin-top:5px;
+    padding:5px;
     border-radius:7px;
     background:#f1f5f9;
     font-size:13px;
@@ -20822,9 +20947,11 @@ const allPlayersScored = areLiveHolePlayersComplete(
 
     // Dölj knappen Skriv om hål när vi går framåt igen
     round.showRewriteButtons = false;
+round.currentIndex++;
 
-    round.currentIndex++;
-    window.renderLiveHole();
+window.saveLiveRoundDraft();
+
+window.renderLiveHole();
     return;
 }
 	
