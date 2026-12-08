@@ -20168,7 +20168,7 @@ window.buildLiveRoundCsvData = function (round, endTime = new Date()) {
         FROM course_caddy_holes
         WHERE layout_id = ?
         ORDER BY hole
-    `, [round.layoutId]);
+    `, [round.layout.layout_id]);
 
     for (const row of caddyRows) {
         const hole = Number(row.hole);
