@@ -20385,8 +20385,7 @@ function areLiveHolePlayersComplete(round, holeNumber, groups) {
         return lastLanding === "basket";
     });
 }
-window.renderLiveHole = function () {
-	console.log("RENDERLIVEHOLE KÖRS");
+window.renderLiveHole = function () {	
     const round = window.liveRoundDraft;
     if (!round) return;
 
@@ -20415,9 +20414,7 @@ window.renderLiveHole = function () {
             parByHole[row.hole_number] = row.par;
         }
     });
-	console.log("PAR BY HOLE:", parByHole);
-
-    
+	    
 	
     // Hämta AI Caddys metadata för aktuell bana och hål.
         const caddyRows = [];
