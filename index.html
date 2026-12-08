@@ -20083,8 +20083,61 @@ window.liveRoundDraft = {
     }))
 };
 
+    // Dölj val av bana, layout och spelare efter rundstart.
+    document.getElementById("liveRoundSetup").style.display = "none";
 
+    // Visa scorekortet.
+    document.getElementById("liveHoleSection").style.display = "block";
 
+    // Visa banans information ovanför scorekortet.
+    let roundInfo = document.getElementById("liveRoundInfo");
+
+    if (!roundInfo) {
+        roundInfo = document.createElement("div");
+        roundInfo.id = "liveRoundInfo";
+
+        document.getElementById("liveHoleSection")
+            .insertBefore(
+                roundInfo,
+                document.getElementById("liveHoleSection").firstChild
+            );
+    }
+
+    roundInfo.style.cssText =
+    "font-size:13px;text-align:left;margin:0;line-height:1.3;flex:1;min-width:0;";
+
+roundInfo.textContent =
+    `${layout.course_name} – ${layout.layout_name} · ${layout.holes} hål · Par ${layout.par}`;
+
+const settingsRow = document.createElement("div");
+settingsRow.style.cssText =
+    "display:flex;align-items:center;gap:8px;margin-bottom:12px;";
+
+const settingsButton = document.getElementById("liveSettingsButton");
+
+settingsButton.style.cssText =
+    "flex:0 0 36px;width:36px;height:36px;padding:0;border:none;background:transparent;font-size:23px;cursor:pointer;";
+
+settingsRow.append(settingsButton, roundInfo);
+const settingsMenu = document.getElementById("liveSettingsMenu");
+
+settingsButton.onclick = function () {
+    settingsMenu.style.display =
+        settingsMenu.style.display === "none" ? "block" : "none";
+};
+const showLandingCheckbox =
+    document.getElementById("liveShowLandingInfo");
+
+showLandingCheckbox.onchange = function () {
+    window.renderLiveHole();
+};
+
+const liveSection = document.getElementById("liveHoleSection");
+
+liveSection.insertBefore(settingsRow, liveSection.firstChild);
+
+    window.renderLiveHole();
+};
 window.buildLiveRoundCsvData = function (round, endTime = new Date()) {
     if (!round || !round.layout || !round.players?.length) {
         throw new Error("Rundan eller spelarna saknas.");
@@ -20301,69 +20354,7 @@ if (round.roundType === "parspel") {
     fileHash: null
 };
 };
-
-
 console.log("Adaptern är installerad:", typeof window.buildLiveRoundCsvData);
-
-
-
-    // Dölj val av bana, layout och spelare efter rundstart.
-    document.getElementById("liveRoundSetup").style.display = "none";
-
-    // Visa scorekortet.
-    document.getElementById("liveHoleSection").style.display = "block";
-
-    // Visa banans information ovanför scorekortet.
-    let roundInfo = document.getElementById("liveRoundInfo");
-
-    if (!roundInfo) {
-        roundInfo = document.createElement("div");
-        roundInfo.id = "liveRoundInfo";
-
-        document.getElementById("liveHoleSection")
-            .insertBefore(
-                roundInfo,
-                document.getElementById("liveHoleSection").firstChild
-            );
-    }
-
-    roundInfo.style.cssText =
-    "font-size:13px;text-align:left;margin:0;line-height:1.3;flex:1;min-width:0;";
-
-roundInfo.textContent =
-    `${layout.course_name} – ${layout.layout_name} · ${layout.holes} hål · Par ${layout.par}`;
-
-const settingsRow = document.createElement("div");
-settingsRow.style.cssText =
-    "display:flex;align-items:center;gap:8px;margin-bottom:12px;";
-
-const settingsButton = document.getElementById("liveSettingsButton");
-
-settingsButton.style.cssText =
-    "flex:0 0 36px;width:36px;height:36px;padding:0;border:none;background:transparent;font-size:23px;cursor:pointer;";
-
-settingsRow.append(settingsButton, roundInfo);
-const settingsMenu = document.getElementById("liveSettingsMenu");
-
-settingsButton.onclick = function () {
-    settingsMenu.style.display =
-        settingsMenu.style.display === "none" ? "block" : "none";
-};
-const showLandingCheckbox =
-    document.getElementById("liveShowLandingInfo");
-
-showLandingCheckbox.onchange = function () {
-    window.renderLiveHole();
-};
-
-const liveSection = document.getElementById("liveHoleSection");
-
-liveSection.insertBefore(settingsRow, liveSection.firstChild);
-
-    window.renderLiveHole();
-};
-
-
 
 // Kontrollera om alla spelare är klara med aktuellt hål.
 function areLiveHolePlayersComplete(round, holeNumber, groups) {
