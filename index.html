@@ -14369,6 +14369,17 @@ function populateCourseSelect(activeName) {
     const allResults = getSavedResultsFromSQLite();
 
     const uniqueCourses = new Set();
+	// Lägg även till alla banor som finns i kursdatabasen,
+// även om spelaren ännu inte har sparat någon runda där.
+const databaseCourses = window.sqliteDb.selectObjects(
+    `SELECT name FROM courses ORDER BY name`
+);
+
+databaseCourses.forEach(course => {
+    if (course.name) {
+        uniqueCourses.add(course.name);
+    }
+});
     const lowerName = (activeName || '').toLowerCase();
 
     allResults.forEach(item => {
