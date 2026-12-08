@@ -20189,7 +20189,7 @@ window.buildLiveRoundCsvData = function (round, endTime = new Date()) {
           AND hs.par IS NOT NULL
         GROUP BY hs.hole_number, hs.par
         ORDER BY hs.hole_number, observations DESC, hs.par
-    `, [round.layoutId]);
+    `, [round.layout.layout_id]);
 
     for (const row of parRows) {
         const hole = Number(row.hole_number);
