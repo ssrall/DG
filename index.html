@@ -20977,12 +20977,7 @@ if (lastLanding !== "basket" || landingEntries.length > 0) {
 
     window.renderLiveHole();
 });
-		console.log("TOTALKONTROLL:", {
-    spelare: player.name,
-    scores: player.scores,
-    totalStrokes,
-    playedHoles
-});
+		
 
  
 
@@ -21013,6 +21008,12 @@ card.appendChild(landingPanel);
         });
 
         const difference = totalStrokes - totalPar;
+		console.log("TOTALKONTROLL:", {
+    spelare: player.name,
+    scores: player.scores,
+    totalStrokes,
+    playedHoles
+});
         const resultText = difference === 0
             ? "E (0)"
             : difference > 0
