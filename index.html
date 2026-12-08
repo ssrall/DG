@@ -20432,7 +20432,7 @@ window.renderLiveHole = function () {
   AND h.hole = ?
 LIMIT 1;
         `,
-        bind: [round.layoutId, holeNumber],
+        bind: [round.layout.layout_id, holeNumber],
         rowMode: "object",
         callback: row => caddyRows.push(row)
     });
