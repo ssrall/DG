@@ -21143,7 +21143,7 @@ window.renderLiveHole();
                 JOIN courses c ON c.id = l.course_id
                 WHERE l.id = ?;
             `,
-            bind: [round.layoutId],
+            bind: [round.layout.layout_id],
             rowMode: "object",
             resultRows: layoutRows
         });
