@@ -21168,8 +21168,13 @@ window.renderLiveHole();
 
         const roundId = window.saveRoundToSQLite(testCsv);
 
-        message.textContent =
-            `Rundan sparades! (SQLite-ID: ${roundId})`;
+// Radera det gamla live-utkastet när rundan är sparad.
+window.sqliteDb.exec({
+    sql: "DELETE FROM live_round_draft WHERE id = 1;"
+});
+
+message.textContent =
+    `Rundan sparades! (SQLite-ID: ${roundId})`;
 
         nextButton.textContent = "Runda sparad";
         window.liveRoundDraft = null;
