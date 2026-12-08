@@ -20999,7 +20999,12 @@ card.appendChild(landingPanel);
         round.holeOrder.forEach(hole => {
             const strokes = player.scores[hole];
             const par = parByHole[hole];
-
+		console.log("HÅLKONTROLL:", {
+    hole,
+    strokes,
+    par,
+    parByHole
+});
             if (strokes !== undefined && par !== undefined) {
                 totalStrokes += strokes;
                 totalPar += par;
