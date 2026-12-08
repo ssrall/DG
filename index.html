@@ -20070,7 +20070,7 @@ window.startLiveRoundDraft = function (layoutId, players, options = {}) {
 
     
 window.liveRoundDraft = {
-    layoutId,
+    layoutId: layout.layout_id,
 	roundType: options.roundType || "singel",
 	teams: options.teams || [],
     layout,
