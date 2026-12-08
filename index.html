@@ -20641,6 +20641,12 @@ rewriteButton.style.display =
         let personalBirdie = "–";
 
         const allResults = getIndividualStatResultsFromSQLite();
+		console.log("LIVE STATISTIK:", {
+    spelare: player.name,
+    bana: round.layout.course_name,
+    antalRundor: allResults.length,
+    förstaRundan: allResults[0]
+});
 
         const matchingRounds = allResults.filter(r => {
             const itemString = JSON.stringify(r).toLowerCase();
